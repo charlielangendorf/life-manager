@@ -1,10 +1,15 @@
-// Adding, renaming and deleting projects, and the headings inside them. A
+// Adding, renaming and deleting projects, and the blocks on their pages. A
 // project is mostly just a name its items share; its own entry (type
-// 'project') keeps the headings, and keeps it listed while it's still empty.
+// 'project') keeps the headings and the layout, and keeps it listed while it's
+// still empty. Notepads and checklists are entries of their own, so moving
+// blocks around on one device can't undo what was written on another.
 import { store } from './store.js';
-import { esc, uid, plural } from './utils.js';
-import { projectNames, inProject, slug } from './plan.js';
-import { $, actions, act, openDialog, closeDialog, closeButton, projectHref, entryOf, ensureProject, sectionsOf } from './ui.js';
+import { esc, cap, uid, plural } from './utils.js';
+import { projectNames, inProject, isPaper, slug } from './plan.js';
+import { arrange, shift, across, inOrder, takeLines } from './blocks.js';
+import {
+  $, actions, act, toast, openDialog, closeDialog, closeButton, projectHref, projectHere, currentProjects, entryOf, ensureProject, sectionsOf,
+} from './ui.js';
 
 let naming = null; // what the open dialog does with the name: { was, save }
 
@@ -56,85 +61,232 @@ const withoutSection = (e) => {
 
 Object.assign(actions, {
   newproject() {
+    const like = laidOut();
     askName({
       title: 'New project',
       button: 'Add',
       save(name) {
-        act(entryOf(name) ? '' : 'Project added', () => ensureProject(name));
+        const from = $('#like')?.value;
+        const known = projectNames(store.entities).some((n) => slug(n) === slug(name));
+        act(entryOf(name) ? '' : 'Project added', () => {
+          ensureProject(name);
+          if (from && !known) copyLayout(from, name);
+        });
         location.hash = projectHref(name);
       },
+      more: like.length ? `<div class="fld"><label for="like">Layout</label><select id="like"><option value="">Just a list</option>${like.map((n) => `<option value="${esc(n)}">Same as ${esc(n)}</option>`).join('')}</select></div>` : '',
     });
   },
   editproject({ dataset }) {
     const name = dataset.k;
-    const n = store.entities.filter((e) => inProject(e, name)).length;
+    const mine = store.entities.filter((e) => inProject(e, name));
+    const n = mine.filter((e) => !isPaper(e)).length;
+    const lost = mine.some(isPaper) ? 'Its notepads and checklists will be deleted too.' : '';
     askName({
       title: 'Edit project',
       was: name,
       button: 'Done',
       save: (to) => rename(name, to),
-      more: `<p class="end"><button type="button" class="lnk late" data-do="deleteproject" data-k="${esc(name)}">Delete project</button></p>${n ? `<p class="sub">${plural(n, 'item')} in it will be kept, without a project.</p>` : ''}`,
+      more: `<p class="end"><button type="button" class="lnk late" data-do="deleteproject" data-k="${esc(name)}">Delete project</button></p><p class="sub">${n ? `${plural(n, 'item')} in it will be kept, without a project. ` : ''}${lost}</p>`,
     });
   },
   deleteproject({ dataset }) {
     naming = null;
     closeDialog();
     act('Project deleted', () => {
-      for (const e of store.entities.filter((x) => inProject(x, dataset.k))) store.update(e.id, { project: null, extra: withoutSection(e) });
+      for (const e of store.entities.filter((x) => inProject(x, dataset.k))) {
+        if (isPaper(e)) store.remove(e.id);
+        else store.update(e.id, { project: null, extra: withoutSection(e) });
+      }
       const entry = entryOf(dataset.k);
       if (entry) store.remove(entry.id);
     });
     location.hash = '#/tasks';
   },
+});
 
-  // ---- headings ----
+// ---- the blocks on a project's page ----
 
-  newheading({ dataset }) {
+export const papersOf = (name) => store.entities.filter((e) => isPaper(e) && inProject(e, name));
+export const MORE = { reading: 'Reading', trip: 'Trips', contact: 'People' };
+
+// The keys in each of the two columns.
+export function colsOf(name) {
+  const has = (types) => store.entities.some((e) => types.includes(e.type) && inProject(e, name));
+  return arrange(entryOf(name)?.extra?.layout, {
+    heads: sectionsOf(name).map((s) => s.id),
+    papers: papersOf(name).map((e) => e.id),
+    auto: [has(['bookmark']) && 'links', has(Object.keys(MORE)) && 'more'].filter(Boolean),
+  });
+}
+
+function setExtra(name, patch) {
+  const entry = ensureProject(name);
+  store.update(entry.id, { extra: { ...entry.extra, ...patch } });
+}
+
+const offOf = (name) => entryOf(name)?.extra?.layout?.off || [];
+
+export function setCols(name, cols, off = offOf(name)) {
+  if (JSON.stringify([cols, off]) === JSON.stringify([colsOf(name), offOf(name)])) return;
+  setExtra(name, { layout: { cols, off }, sections: inOrder(sectionsOf(name), cols) });
+}
+
+const addHeading = (name, title) => {
+  const id = uid();
+  setExtra(name, { sections: [...sectionsOf(name), { id, title }] });
+  return id;
+};
+
+// Other projects with something more than a list to copy.
+const laidOut = (but = '') => currentProjects().filter((n) => slug(n) !== slug(but) && colsOf(n).flat().length > 1);
+
+// The same blocks in the same places, but none of the work: headings without
+// tasks, blank notepads, checklists with nothing ticked.
+function copyLayout(from, to) {
+  const had = colsOf(to);
+  const plain = had.flat().length === 1;
+  const papers = new Map(papersOf(from).map((e) => [e.id, e]));
+  const heads = new Map(sectionsOf(from).map((s) => [s.id, s.title]));
+  const copies = colsOf(from).map((col) => col.map((k) => {
+    if (heads.has(k)) return addHeading(to, heads.get(k));
+    const e = papers.get(k);
+    if (!e) return k;
+    const extra = e.type === 'checklist' ? { items: (e.extra.items || []).map((i) => ({ ...i, id: uid(), done: false })) } : {};
+    return store.add({ type: e.type, title: e.title, project: to, extra }).id;
+  }).filter((k) => k !== 'more' && (plain || !had.flat().includes(k))));
+  setCols(to, plain ? copies : had.map((col, n) => [...col, ...copies[n]]), []);
+}
+
+// Show a block that has just been added or moved.
+const reveal = (key) => $(`[data-block="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'nearest' });
+
+// 'Notepad', then 'Notepad 2', …
+function freshTitle(name, word) {
+  const taken = papersOf(name).map((e) => e.title);
+  let n = 1;
+  while (taken.includes(n > 1 ? `${word} ${n}` : word)) n += 1;
+  return n > 1 ? `${word} ${n}` : word;
+}
+
+const addPaper = (name, partial) => {
+  ensureProject(name);
+  return store.add({ project: name, ...partial }).id;
+};
+
+const ADD = {
+  heading: (name) => askName({ title: 'New heading', button: 'Add', save: (title) => put(() => addHeading(name, title)) }),
+  checklist: (name) => askName({ title: 'New checklist', button: 'Add', save: (title) => put(() => addPaper(name, { type: 'checklist', title, extra: { items: [] } })) }),
+  note: (name) => put(() => addPaper(name, { type: 'note', title: freshTitle(name, 'Notepad') })),
+  links: (name) => put(() => bringBack(name, 'links')),
+  dates: (name) => put(() => bringBack(name, 'dates')),
+};
+
+function put(make) {
+  let key;
+  act('', () => { key = make(); });
+  reveal(key);
+}
+
+function bringBack(name, word) {
+  const [first, second] = colsOf(name);
+  setCols(name, [first, [...second, word]], offOf(name).filter((k) => k !== word));
+  return word;
+}
+
+Object.assign(actions, {
+  addblock: ({ dataset }) => ADD[dataset.k](projectHere()),
+
+  nameblock({ dataset: { k } }) {
+    const name = projectHere();
+    const heading = sectionsOf(name).find((s) => s.id === k);
     askName({
-      title: 'New heading',
-      button: 'Add',
-      save(title) {
-        act('', () => {
-          const entry = ensureProject(dataset.k);
-          store.update(entry.id, { extra: { ...entry.extra, sections: [...sectionsOf(dataset.k), { id: uid(), title }] } });
-        });
-      },
-    });
-  },
-  editheading({ dataset: { k: project, section } }) {
-    const at = sectionsOf(project).findIndex((s) => s.id === section);
-    const data = `data-k="${esc(project)}" data-section="${esc(section)}"`;
-    askName({
-      title: 'Edit heading',
-      was: sectionsOf(project)[at].title,
+      title: heading ? 'Rename heading' : `Rename ${store.get(k).type === 'note' ? 'notepad' : 'checklist'}`,
+      was: heading?.title || store.get(k).title,
       button: 'Done',
-      save: (title) => act('', () => setSections(project, (list) => list.map((s) => (s.id === section ? { ...s, title } : s)))),
-      more: `<p class="btns">${at ? `<button type="button" class="chip" data-do="moveheading" data-n="-1" ${data}>Move up</button>` : ''}${at < sectionsOf(project).length - 1 ? `<button type="button" class="chip" data-do="moveheading" data-n="1" ${data}>Move down</button>` : ''}</p>
-        <p class="end"><button type="button" class="lnk late" data-do="deleteheading" ${data}>Delete heading</button></p><p class="sub">Its tasks stay in the project.</p>`,
+      save: (title) => act('', () => (heading
+        ? setExtra(name, { sections: sectionsOf(name).map((s) => (s.id === k ? { ...s, title } : s)) })
+        : store.update(k, { title }))),
     });
   },
-  moveheading({ dataset: { k: project, section, n } }) {
-    closeDialog();
-    act('', () => setSections(project, (list) => {
-      const from = list.findIndex((s) => s.id === section);
-      const next = [...list];
-      next.splice(from + Number(n), 0, ...next.splice(from, 1));
-      return next;
-    }));
+
+  // A removed heading or paper keeps its place in the saved order, so that
+  // Undo puts it back where it was.
+  cutblock({ dataset: { k } }) {
+    const name = projectHere();
+    const heading = sectionsOf(name).find((s) => s.id === k);
+    if (heading) {
+      const under = store.entities.filter((e) => e.extra?.section === k);
+      act(under.length ? 'Heading removed. Its tasks are under Tasks' : 'Heading removed', () => {
+        setExtra(name, { sections: sectionsOf(name).filter((s) => s.id !== k) });
+        for (const e of under) store.update(e.id, { extra: withoutSection(e) });
+      });
+    } else if (store.get(k)) {
+      act(`${store.get(k).title} removed`, () => store.remove(k));
+    } else {
+      const said = { links: 'Removed. The links are still on the Links page', dates: 'Dates removed', more: 'Removed. It’s all still in your notebook' }[k];
+      act(said, () => setCols(name, colsOf(name).map((col) => col.filter((x) => x !== k)), [...new Set([...offOf(name), k])]));
+    }
   },
-  deleteheading({ dataset: { k: project, section } }) {
-    naming = null;
+
+  shiftblock({ dataset: { k, step } }) {
+    moveBlock(k, shift(colsOf(projectHere()), k, Number(step)));
+  },
+
+  copylayout() {
+    openDialog(`<div class="dh"><h1>Copy a layout</h1>${closeButton}</div><p class="sub">Adds the same headings, notepads and checklists here, without what’s in them. Checklists keep their items.</p>
+      <div class="opts">${laidOut(projectHere()).map((n) => `<button type="button" class="chip" data-do="copyfrom" data-k="${esc(n)}">${esc(n)}</button>`).join('')}</div>`);
+  },
+  copyfrom({ dataset }) {
+    const name = projectHere();
     closeDialog();
-    act('Heading deleted', () => {
-      setSections(project, (list) => list.filter((s) => s.id !== section));
-      for (const e of store.entities.filter((x) => x.extra?.section === section)) store.update(e.id, { extra: withoutSection(e) });
+    act('Layout copied', () => copyLayout(dataset.k, name));
+  },
+
+  // ---- inside a block ----
+
+  tickitem(button) {
+    const e = store.get(button.closest('[data-id]').dataset.id);
+    const { step } = button.dataset;
+    act('', () => store.update(e.id, { extra: { ...e.extra, items: e.extra.items.map((i) => (i.id === step ? { ...i, done: !i.done } : i)) } }));
+  },
+  untick(button) {
+    const e = store.get(button.closest('[data-id]').dataset.id);
+    act('Ready to use again', () => store.update(e.id, { extra: { ...e.extra, items: e.extra.items.map((i) => ({ ...i, done: false })) } }));
+  },
+  linetotask({ dataset: { k } }) {
+    const box = $(`#note-${CSS.escape(k)}`);
+    const { names, text, at } = takeLines(box.value, box.selectionStart, box.selectionEnd);
+    if (!names.length) {
+      toast('Put the cursor on a line first');
+      return;
+    }
+    const name = projectHere();
+    box.value = text; // before the page is redrawn, which keeps what's in the box
+    box.setSelectionRange(Math.min(at, text.length), Math.min(at, text.length));
+    act(names.length > 1 ? `${names.length} tasks added` : 'Added to Tasks', () => {
+      for (const title of names) store.add({ type: 'task', title: cap(title), project: name });
+      store.update(k, { notes: text });
     });
   },
 });
 
-function setSections(project, change) {
-  const entry = entryOf(project);
-  store.update(entry.id, { extra: { ...entry.extra, sections: change(sectionsOf(project)) } });
+export const canCopy = (name) => laidOut(name).length > 0;
+
+// Used by the arrows and by dragging.
+export const moveBlock = (key, cols) => {
+  act('', () => setCols(projectHere(), cols));
+  reveal(key);
+};
+export const sideways = (key, to) => moveBlock(key, across(colsOf(projectHere()), key, to));
+
+export function addItem(form) {
+  const input = $('input', form);
+  const title = input.value.trim();
+  if (!title) return;
+  const e = store.get(form.closest('[data-id]').dataset.id);
+  input.value = '';
+  act('', () => store.update(e.id, { extra: { ...e.extra, items: [...(e.extra.items || []), { id: uid(), title, done: false }] } }));
 }
 
 // Put a task under a heading, or in a project: used when it's dropped there.

@@ -30,6 +30,9 @@ export const ICON = {
   flag: svg(13, '<path d="M5 20V3M5 4h12l-3 4.5 3 4.5H5"/>', 2.2),
   repeat: svg(18, '<path d="M4 11a7 7 0 0 1 12-5l2 2M18 4v4h-4M18 11a7 7 0 0 1-12 5l-2-2M4 18v-4h4"/>'),
   close: svg(18, '<path d="M5 5l12 12M17 5L5 17"/>', 2),
+  up: svg(18, '<path d="M5 13.5l6-6 6 6"/>', 2),
+  down: svg(18, '<path d="M5 8.5l6 6 6-6"/>', 2),
+  grip: '<svg width="18" height="22" viewBox="0 0 18 22" fill="currentColor" aria-hidden="true"><path d="M6 3.5h.01M12 3.5h.01M6 11h.01M12 11h.01M6 18.5h.01M12 18.5h.01" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/></svg>',
   chevron: '<svg width="9" height="14" viewBox="0 0 9 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2l5 5-5 5"/></svg>',
 };
 
@@ -58,6 +61,7 @@ export function undo(step = history.at(-1)) {
   if (i === -1) return;
   history.splice(i, 1);
   hideToast();
+  if (document.activeElement?.dataset.save) document.activeElement.blur(); // or its text would go back in
   store.revert(step);
 }
 
@@ -120,6 +124,12 @@ export const closeButton = `<button type="button" class="icon" data-do="close" a
 export function projectClass(name) {
   const at = projectNames(store.entities).findIndex((n) => slug(n) === slug(name));
   return `k${Math.max(0, at) % 7}`;
+}
+
+// The project whose page this is, or ''.
+export function projectHere() {
+  const [page, arg] = route();
+  return page === 'project' ? projectNames(store.entities).find((n) => slug(n) === arg) || '' : '';
 }
 
 export const projectHref = (name) => `#/project/${encodeURIComponent(slug(name))}`;

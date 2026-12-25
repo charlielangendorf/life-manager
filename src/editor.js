@@ -181,6 +181,8 @@ const FIELDS = {
     { id: 'from', label: 'From', type: 'date', ...dayIn('date') },
     { id: 'to', label: 'To', type: 'date', get: (e) => (e.dueDate || '').slice(0, 10), set: (e, v) => ({ dueDate: v && e.date && v < e.date ? e.date : v || null }) },
     steps('checklist', 'To pack and book', 'Add to the list'), NOTES],
+  note: () => [TITLE, { ...NOTES, label: 'Text', tall: true }],
+  checklist: () => [TITLE, steps('items', 'Items', 'Add an item')],
   bill: () => [TITLE,
     { id: 'amount', label: 'Amount', type: 'number', ...extra('amount') },
     { id: 'cadence', label: 'Paid', type: 'select', options: () => [['monthly', 'Every month'], ['yearly', 'Every year']], ...extra('cadence') },

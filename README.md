@@ -14,7 +14,9 @@ goes on GitHub Pages as it is.
   phone it's a month with the chosen day listed underneath
 - **Tasks**: the next 7 days, or everything by project. Drag
   something to another day, project or heading, or use the calendar button next to it
-- **Projects**: each has its own page, which can be split up with headings
+- **Projects**: each has its own page, made of blocks: headings with tasks, notepads,
+  checklists, links and dates. **Edit** lets you add, drag, rename and remove them, or
+  copy another project's layout. The rest of the time there's nothing in the way
 - **Habits**: five weeks of each habit. Any past day can be filled in, and a
   missed day never resets anything
 - **Notebook**: week in review, journal, goals with steps, reading, links, money
@@ -114,7 +116,7 @@ Everything is one flexible shape:
 ```js
 {
   id, type,          // task, event, habit, goal, journal, reading, bookmark,
-                     // finance, contact, trip or project
+                     // finance, contact, trip, project, note or checklist
   title, notes,
   date, dueDate,     // events use date (dueDate is their last day), tasks use
                      // dueDate for the day they're planned for
@@ -148,7 +150,8 @@ css/app.css      all styling, light and dark
 src/
   app.js         pages, search, clicks, keys, drags
   addbox.js      the add box
-  projects.js    adding and renaming projects and their headings
+  projects.js    adding and renaming projects, and changing the blocks on their pages
+  blocks.js      which column each block sits in, and what the Dates block lists
   ui.js          dialog, undo, rows
   editor.js      one editor for every kind of thing
   views/         what each page shows

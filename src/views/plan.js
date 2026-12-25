@@ -1,11 +1,10 @@
-// Today, the two Tasks tabs, and a project's own page.
+// Today and the two Tasks tabs.
 import { store } from '../store.js';
 import { esc, cap, todayKey, addDays, fmt, fullDay } from '../utils.js';
-import { lateItems, undated, doneSince, dayOf, isOpen, isPast, inProject, projectNames, slug } from '../plan.js';
+import { lateItems, undated, doneSince, dayOf, isOpen, inProject, slug } from '../plan.js';
 import { isDayDone, progress } from '../habits.js';
 import {
-  rows, dayRows, doneOn, doneFold, addRow, addPlus, addSpot, noteRow, linkRow, fold,
-  projectClass, projectHref, currentProjects, sectionsOf,
+  rows, dayRows, doneOn, doneFold, addRow, addPlus, addSpot, fold, projectClass, projectHref, currentProjects,
 } from '../ui.js';
 
 // ---- today ----
@@ -56,7 +55,7 @@ export function upcoming() {
   }).join('')}<section data-drop="">${fold('undated', 'No date yet', pool.length, rows(pool))}</section>`;
 }
 
-const byDay = (a, b) => (dayOf(a) || '9').localeCompare(dayOf(b) || '9');
+export const byDay = (a, b) => (dayOf(a) || '9').localeCompare(dayOf(b) || '9');
 
 export function byProject() {
   const open = store.all('task').filter(isOpen).sort(byDay);
@@ -73,7 +72,7 @@ export function byProject() {
     ${doneFold(done)}`;
 }
 
-// ---- one project ----
+// ---- goals, here and in the notebook ----
 
 export const goalNext = (g) => {
   const list = g.extra?.milestones || [];
@@ -83,23 +82,3 @@ export const goalNext = (g) => {
     next ? `next: ${next.title}` : '',
     list.length ? `${list.filter((m) => m.done).length} of ${list.length} steps` : ''].filter(Boolean).join(', ');
 };
-
-export function project(key) {
-  const name = projectNames(store.entities).find((n) => slug(n) === key);
-  if (!name) return '<h1>Projects</h1><p class="note">There’s no project with that name.</p>';
-  const mine = store.entities.filter((e) => inProject(e, name));
-  const items = mine.filter((e) => e.type === 'task' || e.type === 'event');
-  const open = items.filter((e) => isOpen(e) && !isPast(e)).sort(byDay);
-  const heads = sectionsOf(name);
-  const under = (id) => open.filter((e) => (heads.some((s) => s.id === e.extra?.section) ? e.extra.section : '') === id);
-  const done = doneSince(items, '');
-  const notes = mine.filter((e) => ['bookmark', 'reading', 'trip', 'contact'].includes(e.type));
-  const where = { reading: 'Reading', trip: 'Trips', contact: 'People' };
-  return `<h1><span class="pdot ${projectClass(name)}"></span>${esc(name)}</h1><button type="button" class="lnk" data-do="editproject" data-k="${esc(name)}">Edit project</button>
-    ${mine.filter((e) => e.type === 'goal').map((g) => `<button type="button" class="goal" data-do="open" data-id="${esc(g.id)}"><b>Goal: ${esc(g.title)}</b><span>${esc(cap(goalNext(g)))}</span></button>`).join('')}
-    <section data-into="${esc(name)}">${rows(under(''), { tag: false }) || (open.length ? '' : '<p class="note">Nothing open.</p>')}${addRow({ at: 'here', project: name })}</section>
-    ${heads.map((s) => `<section class="day" data-into="${esc(name)}" data-section="${esc(s.id)}">${head(`<button type="button" data-do="editheading" data-k="${esc(name)}" data-section="${esc(s.id)}" aria-label="Edit heading ${esc(s.title)}">${esc(s.title)}</button>`, { at: s.id, project: name, section: s.id }, `Add under ${s.title}`)}${rows(under(s.id), { tag: false })}${addSpot(s.id)}</section>`).join('')}
-    <button type="button" class="addr" data-do="newheading" data-k="${esc(name)}"><b aria-hidden="true">+</b>Add heading</button>
-    ${notes.length ? `<h2>From your notebook</h2><ul>${notes.map((e) => (e.type === 'bookmark' ? linkRow(e, { tag: false }) : noteRow(e, { tag: false, under: where[e.type] }))).join('')}</ul>` : ''}
-    ${doneFold(done, { tag: false })}`;
-}

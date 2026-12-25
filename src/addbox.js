@@ -6,7 +6,7 @@ import { esc, cap, clock, relDay, timeOf, todayKey, addDays, weekend, nextMonday
 import { repeatLabel } from './models.js';
 import { parseLine } from './parse.js';
 import { moveTo, projectNames, matchProject, slug } from './plan.js';
-import { $, wide, act, route, projectClass, currentProjects, ensureProject, sectionsOf } from './ui.js';
+import { $, wide, act, route, projectClass, projectHere, currentProjects, ensureProject, sectionsOf } from './ui.js';
 import { calendar } from './views/calendar.js';
 
 const main = $('#main');
@@ -154,11 +154,6 @@ export function openAdd(from = null) {
   hint();
   line.focus({ preventScroll: true });
   if (spot) add.scrollIntoView({ block: 'nearest' });
-}
-
-function projectHere() {
-  const [page, arg] = route();
-  return page === 'project' ? projectNames(store.entities).find((n) => slug(n) === arg) || '' : '';
 }
 
 export function shutAdd() {

@@ -3,6 +3,7 @@
 import { addDays, addMonths, daysBetween, dateKey, timeOf, todayKey } from './utils.js';
 
 export const isItem = (e) => e.type === 'task' || e.type === 'event';
+export const isPaper = (e) => e.type === 'note' || e.type === 'checklist'; // these live on a project's page
 export const isOpen = (e) => e.status !== 'done';
 export const isStar = (e) => e.type === 'task' && e.priority === 'high';
 export const whenOf = (e) => (e.type === 'event' ? e.date : e.dueDate) || '';

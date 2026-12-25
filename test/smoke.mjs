@@ -189,4 +189,38 @@ const lateOne = createEntity({ type: 'task', dueDate: `${wed}T23:50`, extra: { d
 assert.deepEqual(layDay([{ e: lateOne, day: wed, start: wed }]).timed.map((b) => [b.from, b.to]), [[23.5, 24]]);
 assert.equal(layDay([{ e: lateOne, day: wed, start: wed, due: true }]).whole.length, 1);
 
+// ---- the blocks on a project's page ----
+const { arrange, shift, across, inOrder, datesOf, takeLines } = await import('../src/blocks.js');
+const there = { heads: ['h1', 'h2'], papers: ['n1'], auto: ['links'] };
+assert.deepEqual(arrange(undefined), [['tasks'], []]);                        // a project that's just a list
+assert.deepEqual(arrange(null, there), [['tasks', 'h1', 'h2'], ['n1', 'links']]);
+assert.deepEqual(arrange({ cols: [['h2'], ['tasks', 'dates']] }, there), [['h2', 'h1'], ['tasks', 'dates', 'n1', 'links']]); // new things go at the end
+assert.deepEqual(arrange({ cols: [['tasks', 'h1', 'gone', 'h1'], ['h1']], off: ['links'] }, there), [['tasks', 'h1', 'h2'], ['n1']]);
+const two = [['a', 'b'], ['c']];
+assert.deepEqual(shift(two, 'a', 1), [['b', 'a'], ['c']]);
+assert.deepEqual(shift(two, 'b', 1), [['a'], ['c', 'b']]);                    // past the end of the first column
+assert.deepEqual(shift(two, 'c', -1), [['a', 'c', 'b'], []]);
+assert.deepEqual(shift(two, 'a', -1), two);
+assert.deepEqual(across(two, 'b', 1), [['a'], ['c', 'b']]);
+assert.deepEqual(across(two, 'c', 0), [['c', 'a', 'b'], []]);
+assert.deepEqual(inOrder([{ id: 'h1' }, { id: 'h2' }], [['h2'], ['h1']]).map((s) => s.id), ['h2', 'h1']);
+
+const fixed = datesOf([
+  createEntity({ title: 'Planned only', dueDate: '2026-07-04' }),
+  createEntity({ title: 'Form', dueDate: '2026-07-04', extra: { deadline: '2026-07-10T17:00' } }),
+  createEntity({ title: 'Overdue', extra: { deadline: '2026-06-30' } }),
+  createEntity({ title: 'Finished', status: 'done', extra: { deadline: '2026-07-10' } }),
+  createEntity({ type: 'goal', title: 'Goal', dueDate: '2026-08-01' }),
+  createEntity({ type: 'event', title: 'Over', date: '2026-06-20' }),
+  seminar, away,
+], T);
+assert.deepEqual(fixed.map((d) => `${d.e.title} ${d.day} ${d.time}`.trim()), ['Overdue 2026-06-30', 'Away 2026-07-02', 'Seminar 2026-07-02 10:00', 'Form 2026-07-10 17:00', 'Goal 2026-08-01']);
+
+const jotted = 'First\n- call Sam\n2. buy tape\n\nLast';
+assert.deepEqual(takeLines(jotted, 9), { names: ['call Sam'], text: 'First\n2. buy tape\n\nLast', at: 6 });
+assert.deepEqual(takeLines(jotted, 9, 20), { names: ['call Sam', 'buy tape'], text: 'First\n\nLast', at: 6 });
+assert.deepEqual(takeLines(jotted, jotted.length), { names: ['Last'], text: 'First\n- call Sam\n2. buy tape\n', at: 30 });
+assert.deepEqual(takeLines('\nx', 0), { names: [], text: 'x', at: 0 });
+assert.deepEqual(takeLines('3 eggs', 2), { names: ['3 eggs'], text: '', at: 0 });
+
 console.log('All smoke tests passed.');

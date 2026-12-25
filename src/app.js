@@ -4,15 +4,16 @@ import { store } from './store.js';
 import { sync } from './github.js';
 import { onGoogle, findGoogle } from './google.js';
 import { esc, relDay, todayKey, nextMonday } from './utils.js';
-import { dayOf, deadlineOf, isItem, isOpen, itemsOn, lateItems, moveTo, projectNames, inProject } from './plan.js';
+import { dayOf, deadlineOf, isItem, isPaper, isOpen, itemsOn, lateItems, moveTo, projectNames, inProject } from './plan.js';
 import {
   $, $$, actions, act, undo, openDialog, closeDialog, finishDialog, closeButton,
   route, projectClass, projectHref, currentProjects, toggleFold,
 } from './ui.js';
 import { openEditor, editorInput, editorLeaving, editorLost, setDayInEditor, moveChips } from './editor.js';
 import { openAdd, liftAdd, settleAdd, escapeAdd, dueWords } from './addbox.js';
-import { nameGiven, moveInto } from './projects.js';
-import { today, upcoming, byProject, project } from './views/plan.js';
+import { nameGiven, moveInto, addItem } from './projects.js';
+import { today, upcoming, byProject } from './views/plan.js';
+import { project, stopEditing } from './views/project.js';
 import { calendarPage, calendar, moveNow } from './views/calendar.js';
 import { habits, addHabit } from './views/habits.js';
 import { notebook, pageList, pageOf, addToPage, saveText } from './views/notebook.js';
@@ -100,6 +101,7 @@ function go() {
     location.replace(`#/${MOVED[first]}`);
     return;
   }
+  stopEditing();
   draw();
   scrollTo(0, 0);
 }
@@ -129,7 +131,7 @@ function openSearch() {
   search('');
 }
 
-const WHERE = { event: 'event', habit: 'habit', goal: 'goal', journal: 'journal', reading: 'reading', bookmark: 'link', finance: 'money', contact: 'person', trip: 'trip' };
+const WHERE = { event: 'event', habit: 'habit', goal: 'goal', journal: 'journal', reading: 'reading', bookmark: 'link', finance: 'money', contact: 'person', trip: 'trip', note: 'notepad', checklist: 'checklist' };
 
 function search(text) {
   const q = text.trim().toLowerCase();
@@ -138,8 +140,9 @@ function search(text) {
   const items = store.entities.filter((e) => e.type !== 'project').map((e) => ({
     id: e.id,
     label: e.type === 'journal' ? (e.notes || e.title).slice(0, 80) : e.title,
-    note: e.type === 'task' ? (!isOpen(e) ? 'done' : dayOf(e) ? relDay(dayOf(e)) : 'no date') : WHERE[e.type] || '',
-    at: [e.title, e.notes, e.project, e.extra?.url, e.extra?.author, ...Object.values(e.extra?.review || {}), ...(e.tags || [])].join(' '),
+    note: e.type === 'task' ? (!isOpen(e) ? 'done' : dayOf(e) ? relDay(dayOf(e)) : 'no date')
+      : (WHERE[e.type] || '') + (isPaper(e) ? ` in ${e.project}` : ''),
+    at: [e.title, e.notes, e.project, e.extra?.url, e.extra?.author, ...Object.values(e.extra?.review || {}), ...(e.extra?.items || []).map((i) => i.title), ...(e.tags || [])].join(' '),
     open: isOpen(e),
   })).sort((a, b) => b.open - a.open);
   const google = q ? findGoogle(q, todayKey()).map(({ e, day }) => ({ label: e.title, note: relDay(day), day, at: `${e.title} ${e.google.where}` })) : [];
@@ -156,6 +159,18 @@ const itemOf = (el) => store.get(el.closest('[data-id]')?.dataset.id);
 
 function moveItem(e, day) {
   act(day ? `Moved to ${relDay(day)}` : 'Date cleared', () => store.update(e.id, moveTo(e, day || null)));
+}
+
+// Go to a notepad or checklist on its project's page.
+function showBlock(e) {
+  const show = () => $(`[data-block="${CSS.escape(e.id)}"]`, main)?.scrollIntoView({ block: 'center' });
+  const to = projectHref(e.project);
+  if (location.hash === to) {
+    show();
+    return;
+  }
+  window.addEventListener('hashchange', show, { once: true }); // after the page itself is drawn
+  location.hash = to;
 }
 
 let moving = null;   // the item in the small "move" dialog
@@ -219,6 +234,11 @@ Object.assign(actions, {
   },
   goto(el) {
     const e = store.get(el.dataset.found);
+    if (e && isPaper(e) && e.project) {
+      closeDialog();
+      showBlock(e);
+      return;
+    }
     if (e) {
       if (!isItem(e) && pageOf(e.type)) location.hash = `#/notebook/${pageOf(e.type)}`;
       if (e.type === 'habit') location.hash = '#/habits';
@@ -266,7 +286,7 @@ document.addEventListener('change', (ev) => {
   else editorInput(ev.target, { leaving: true });
 });
 
-const FORMS = { habit: addHabit, github: connect, name: nameGiven };
+const FORMS = { habit: addHabit, github: connect, name: nameGiven, item: addItem };
 document.addEventListener('submit', (ev) => {
   const { form } = ev.target.dataset;
   if (!form) return;
@@ -290,8 +310,9 @@ document.addEventListener('keydown', (ev) => {
   } else if (ev.key === 'Enter' && ev.target.dataset.col && ev.target.type !== 'checkbox') {
     ev.preventDefault();
     actions.addline($('[data-do=addline]', ev.target.closest('[data-list]')));
-  } else if (ev.key === 'Escape' && !dialog.open && escapeAdd()) {
+  } else if (ev.key === 'Escape' && !dialog.open && (escapeAdd() || (!typing && stopEditing()))) {
     ev.preventDefault();
+    actions.redraw();
   } else if (typing || dialog.open || ev.altKey) {
     // leave the key to whatever has focus
   } else if (ev.metaKey || ev.ctrlKey) {

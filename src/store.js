@@ -21,6 +21,8 @@ const FILE_OF = {
   bookmark: 'bookmarks.json',
   trip: 'trips.json',
   project: 'projects.json',
+  note: 'projects.json',
+  checklist: 'projects.json',
 };
 
 export const DATA_FILES = [...new Set(Object.values(FILE_OF)), 'misc.json'];
