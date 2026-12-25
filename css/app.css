@@ -230,6 +230,11 @@ main:has(.month, .week) { max-width: 1240px; }
 .mhead > span { display: flex; align-items: center; }
 .mhead .seg { margin: 0 0 0 auto; }
 .mhead .icon { font-size: 28px; }
+/* The name's length changes from week to week, so nothing you press comes after it. */
+.mhead:has(.seg) > span { order: -1; margin-inline-start: -16px; }
+.mhead:has(.seg) .lnk { margin-inline-start: auto; }
+.mhead .lnk + .seg { margin-inline-start: 10px; }
+.mhead .mname { min-width: 8.2em; text-align: center; }
 .g0 { --pc: var(--acc); }
 .g1 { --pc: light-dark(#a06a55, #c69481); }
 .g2 { --pc: light-dark(#64856a, #93b098); }

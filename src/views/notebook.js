@@ -194,7 +194,7 @@ function finances() {
     <div class="th gap"><h2>What you have</h2><button type="button" class="lnk" data-do="snapshot">${have.length ? 'Update' : 'Add'}</button></div>
     ${have.length ? `<div class="have"><b>${money(total(have[0]))}</b>${trend(have)}</div>
     <ul>${have.map((e) => noteRow(e, { title: shortDay(e.date), under: (e.extra.accounts || []).map((a) => a.name).filter(Boolean).join(', '), side: amount(total(e)) })).join('')}</ul>` : none('Write down what’s in each account now and then, and the line shows how it changes.')}
-    <div class="mhead gap"><h2>Budget</h2><span><button type="button" class="icon" data-do="budget" data-n="-1" aria-label="Previous month">‹</button>${fmt(`${month}-01`, { month: 'long', year: 'numeric' })}<button type="button" class="icon" data-do="budget" data-n="1" aria-label="Next month">›</button></span></div>
+    <div class="mhead gap"><h2>Budget</h2><span><button type="button" class="icon" data-do="budget" data-n="-1" aria-label="Previous month">‹</button><span class="mname">${fmt(`${month}-01`, { month: 'long', year: 'numeric' })}</span><button type="button" class="icon" data-do="budget" data-n="1" aria-label="Next month">›</button></span></div>
     ${lines.length ? `<table class="sums"><thead><tr><td></td><th scope="col">Planned</th><th scope="col">Spent</th></tr></thead><tbody>${lines.map((l) => line(l.category, l.planned, l.actual)).join('')}${line('Total', sum('planned'), sum('actual'), 'total')}</tbody></table>` : none('No budget for this month.')}
     <button type="button" class="lnk" data-do="editbudget">${lines.length ? 'Edit budget' : 'Set a budget'}</button>`;
 }
