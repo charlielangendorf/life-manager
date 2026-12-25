@@ -1,0 +1,292 @@
+// GitHub sync, one JSON file per kind of thing (tasks.json, habits.json, …;
+// see DATA_FILES in store.js). Each file has its own sha, so a write only
+// conflicts with edits to the same file, and each commit message says what
+// changed: the data repo's history doubles as a changelog.
+//
+// A repo still holding a single old data.json is read once, merged and pushed
+// again as separate files. The old file is left where it is.
+import { store, loadSettings, DATA_FILES, LEGACY_FILE } from './store.js';
+import { debounce } from './utils.js';
+
+const API = 'https://api.github.com';
+const PUSH_DELAY = 5000;    // wait for a pause in typing before committing
+const RETRY_DELAY = 30000;
+const KEEPALIVE_MAX = 60000; // browsers refuse larger requests from a closing page
+
+function encodeBase64(str) {
+  let bin = '';
+  for (const b of new TextEncoder().encode(str)) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+function decodeBase64(b64) {
+  const bin = atob(String(b64).replace(/\s/g, ''));
+  return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+}
+
+const VERBS = { add: 'Add', update: 'Update', delete: 'Delete', restore: 'Restore' };
+
+class GitHubSync {
+  constructor() {
+    this.status = 'local'; // local | syncing | saved | offline | error
+    this.statusDetail = '';
+    this.statusListeners = new Set();
+    this.shas = {};    // file -> sha of the last version we saw
+    this.waiting = {}; // file -> Map(item id -> { verb, text }) not pushed yet
+    this.pushing = null; // the running push, if any
+    this.pulling = null; // the running pull, if any
+    this.lastPullAt = 0;
+    this.retryTimer = null;
+    this.pushSoon = debounce(() => this.push(), PUSH_DELAY);
+
+    window.addEventListener('online', () => this.refresh(0));
+    window.addEventListener('offline', () => {
+      if (this.configured()) this.setStatus('offline');
+    });
+  }
+
+  get dirty() {
+    return Object.keys(this.waiting).length > 0;
+  }
+
+  config() {
+    const s = loadSettings();
+    // Older settings stored a file path ('some/dir/data.json'); keep its folder.
+    const dir = s.dir ?? (s.path?.includes('/') ? s.path.slice(0, s.path.lastIndexOf('/')) : '');
+    return {
+      token: s.token || '',
+      owner: s.owner || '',
+      repo: s.repo || '',
+      branch: s.branch || '',
+      dir: String(dir).replace(/^\/+|\/+$/g, ''),
+    };
+  }
+
+  configured() {
+    const { token, owner, repo } = this.config();
+    return Boolean(token && owner && repo);
+  }
+
+  onStatus(fn) {
+    this.statusListeners.add(fn);
+    fn(this.status, this.statusDetail);
+    return () => this.statusListeners.delete(fn);
+  }
+
+  setStatus(status, detail = '') {
+    this.status = status;
+    this.statusDetail = detail;
+    for (const fn of this.statusListeners) fn(status, detail);
+  }
+
+  headers() {
+    return {
+      Authorization: `Bearer ${this.config().token}`,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+    };
+  }
+
+  fileUrl(file, withRef = true) {
+    const { owner, repo, branch, dir } = this.config();
+    const path = (dir ? `${dir}/${file}` : file).split('/').map(encodeURIComponent).join('/');
+    const ref = withRef && branch ? `?ref=${encodeURIComponent(branch)}` : '';
+    return `${API}/repos/${owner}/${repo}/contents/${path}${ref}`;
+  }
+
+  resetConnection() {
+    this.pushSoon.cancel();
+    clearTimeout(this.retryTimer);
+    this.shas = {};
+    this.waiting = {};
+    this.lastPullAt = 0;
+    this.setStatus(this.configured() ? 'syncing' : 'local');
+  }
+
+  // ---- what's waiting to go up ----
+
+  noteChange({ verb, entity }) {
+    const file = store.fileForEntity(entity);
+    const earlier = this.waiting[file]?.get(entity.id);
+    // Typing makes many small updates: keep one line per item, and call a new
+    // item new even if it was edited before the first push.
+    const word = verb === 'update' && earlier?.verb === 'Add' ? 'Add' : VERBS[verb] || 'Change';
+    const title = (entity.title || '').slice(0, 40);
+    this.markDirty(file, `${word} ${entity.type}${title ? ` "${title}"` : ''}`, entity.id, word);
+  }
+
+  markDirty(file, text, key = text, verb = '') {
+    if (!this.configured()) return;
+    (this.waiting[file] ||= new Map()).set(key, { verb, text });
+    this.setStatus('syncing');
+    this.pushSoon();
+  }
+
+  markAllDirty(text) {
+    for (const file of store.filesWithContent()) this.markDirty(file, text);
+  }
+
+  commitMessage(changes) {
+    const lines = [...changes.values()].map((c) => c.text);
+    if (lines.length === 1) return lines[0];
+    return `${lines.length} changes: ${lines.slice(0, 3).join('; ')}${lines.length > 3 ? '…' : ''}`;
+  }
+
+  // ---- down ----
+
+  async fetchFile(file) {
+    let res;
+    try {
+      // GitHub lets browsers reuse a copy for a minute; always ask again.
+      res = await fetch(this.fileUrl(file), { headers: this.headers(), cache: 'no-store' });
+    } catch {
+      return { status: 0, doc: null };
+    }
+    if (!res.ok) return { status: res.status, doc: null };
+    try {
+      const json = await res.json();
+      const doc = JSON.parse(decodeBase64(json.content));
+      this.shas[file] = json.sha;
+      return { status: 200, doc };
+    } catch {
+      return { status: -1, doc: null }; // there, but unreadable
+    }
+  }
+
+  // Send anything waiting, then fetch if the last look was a while ago.
+  async refresh(maxAge = 60000) {
+    if (!this.configured() || this.pulling) return;
+    if (this.dirty) await this.flush();
+    if (this.dirty || Date.now() - this.lastPullAt < maxAge) return;
+    await this.pull();
+  }
+
+  pull() {
+    this.pulling ||= this.doPull().finally(() => { this.pulling = null; });
+    return this.pulling;
+  }
+
+  async doPull() {
+    if (!this.configured()) {
+      this.setStatus('local');
+      return false;
+    }
+    if (this.pushing) await this.pushing;
+    this.setStatus('syncing');
+
+    const results = await Promise.all(DATA_FILES.map(async (file) => ({ file, ...(await this.fetchFile(file)) })));
+    const has = (...codes) => results.some((r) => codes.includes(r.status));
+    if (has(0)) return this.fail('Couldn’t reach GitHub');
+    if (has(401)) return this.fail('GitHub didn’t accept the token');
+    if (has(-1)) return this.fail('A data file on GitHub can’t be read');
+    const odd = results.find((r) => r.status !== 200 && r.status !== 404);
+    if (odd) return this.fail(`GitHub answered with error ${odd.status}`);
+
+    const found = results.filter((r) => r.status === 200);
+    if (!found.length && !(await this.firstConnection())) return false;
+
+    // Merge everything first, then send up any file where this device has
+    // something GitHub doesn't, such as edits made offline.
+    store.batch(() => found.forEach((r) => store.mergeRemote(r.doc)));
+    for (const { file, status, doc } of results) {
+      if (this.waiting[file]) continue;
+      if (status === 200 ? !store.matchesFile(file, doc) : found.length && store.filesWithContent().includes(file)) {
+        this.markDirty(file, 'Sync changes made on this device');
+      }
+    }
+    this.lastPullAt = Date.now();
+    if (!this.dirty) this.setStatus('saved');
+    return true;
+  }
+
+  // No data files yet: the repo is new, wrong, or still has the old data.json.
+  async firstConnection() {
+    const { owner, repo } = this.config();
+    const res = await fetch(`${API}/repos/${owner}/${repo}`, { headers: this.headers() }).catch(() => null);
+    if (!res?.ok) return this.fail('That repo wasn’t found, or the token can’t open it');
+    const legacy = await this.fetchFile(LEGACY_FILE);
+    if (legacy.status !== 200 && legacy.status !== 404) return this.fail('The old data file can’t be read');
+    if (legacy.doc) store.mergeRemote(legacy.doc);
+    delete this.shas[LEGACY_FILE]; // never written again
+    this.markAllDirty(legacy.doc ? 'Split data into separate files' : 'Start data files');
+    return true;
+  }
+
+  fail(message) {
+    this.setStatus(navigator.onLine ? 'error' : 'offline', message);
+    return false;
+  }
+
+  // ---- up ----
+
+  push() {
+    this.pushing ||= this.doPush().finally(() => { this.pushing = null; });
+    return this.pushing;
+  }
+
+  async doPush() {
+    if (this.pulling) await this.pulling;
+    if (!this.configured() || !this.dirty) return;
+    if (!navigator.onLine) {
+      this.setStatus('offline');
+      return;
+    }
+    clearTimeout(this.retryTimer);
+    this.setStatus('syncing');
+    for (const file of Object.keys(this.waiting)) {
+      // Take this file's changes now. Anything edited while the request is on
+      // its way starts a new list, so it can't be mistaken for already sent.
+      const changes = this.waiting[file];
+      delete this.waiting[file];
+      try {
+        await this.putFile(file, this.commitMessage(changes));
+      } catch (err) {
+        this.waiting[file] = new Map([...changes, ...(this.waiting[file] || [])]);
+        this.fail(err instanceof TypeError ? 'Couldn’t reach GitHub' : err.message);
+        this.retryTimer = setTimeout(() => this.push(), RETRY_DELAY);
+        return;
+      }
+    }
+    if (this.dirty) this.pushSoon();
+    else this.setStatus('saved');
+  }
+
+  async putFile(file, message) {
+    const { branch } = this.config();
+    for (let attempt = 0; ; attempt += 1) {
+      const body = JSON.stringify({
+        message,
+        content: encodeBase64(JSON.stringify(store.docForFile(file), null, 2)),
+        ...(this.shas[file] && { sha: this.shas[file] }),
+        ...(branch && { branch }),
+      });
+      const leaving = globalThis.document?.visibilityState === 'hidden';
+      const res = await fetch(this.fileUrl(file, false), {
+        method: 'PUT',
+        headers: this.headers(),
+        body,
+        keepalive: leaving && body.length < KEEPALIVE_MAX,
+      });
+      if ((res.status === 409 || res.status === 422) && attempt === 0) {
+        // Another device wrote this file first: take theirs, merge, try again.
+        const fresh = await this.fetchFile(file);
+        if (fresh.doc) store.mergeRemote(fresh.doc);
+        continue;
+      }
+      if (!res.ok) {
+        const reason = await res.json().then((j) => j.message).catch(() => '');
+        throw new Error(reason || `GitHub answered with error ${res.status}`);
+      }
+      this.shas[file] = (await res.json()).content.sha;
+      return;
+    }
+  }
+
+  // Send now instead of waiting, for when the page is being left.
+  flush() {
+    this.pushSoon.cancel();
+    return this.push();
+  }
+}
+
+export const sync = new GitHubSync();

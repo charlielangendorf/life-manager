@@ -1,167 +1,131 @@
 # Life Manager
 
-A personal life-management web app — combined to-do list, calendar, and organizer —
-that runs entirely client-side and uses **GitHub itself as the backend**: your data
-lives as a JSON file in a private repo, read and written through the GitHub Contents
-API. No server, no database, no paid services.
+A personal planner that runs entirely in the browser and keeps its data in a
+**private GitHub repo** you own. There is no server, no database, no account and
+nothing to pay for.
 
-Plain HTML/CSS/JS with ES modules — **no build step**. The folder deploys to GitHub
-Pages as-is.
+It is plain HTML, CSS and JavaScript modules with **no build step**: the folder
+goes on GitHub Pages as it is.
 
-## Phase 1 features (implemented)
+## What's in it
 
-- **Tasks** — title, notes, due date + optional time, priority, project, tags,
-  subtask checklists, recurring tasks (daily/weekly/monthly, every N)
-- **Calendar** — month / week / day views; tasks appear on their due date, events on
-  their date; click any day to add an item there
-- **Dashboard ("Today")** — overdue, today's schedule, due today, next 7 days,
-  completed today, plus a quick-add box
-- **Global search** across everything; filter/sort tasks by project, tag, priority,
-  due date
-- **GitHub sync** — local-first with optimistic updates, debounced background
-  commits, sha-checked writes with automatic merge on conflict, offline queue with
-  retry, and a live sync-status indicator (saved / syncing… / offline / error)
-- **Undo** for deletes, light/dark/system theme, mobile-responsive layout,
-  keyboard shortcuts (`n` new item, `/` search, `f` focus, `1–6` switch views),
-  JSON/CSV export
+- **Today**: habits to tick, the day's tasks and events, and a journal box
+- **Tasks**: the next 7 days, a month calendar, or everything by project. Drag
+  something to another day, or use the calendar button next to it
+- **Habits**: five weeks of each habit. Any past day can be filled in, and a
+  missed day never resets anything
+- **Notebook**: week in review, journal, goals with steps, reading, links, money
+  (bills, what you have, budget), people and trips. Pages you don't use stay hidden
 
-## Phase 2 features (implemented)
+A few things that work everywhere:
 
-- **Habits** — daily/weekly check-off with current & longest streaks, last-7-days
-  strip (toggle past days), optional per-day notes, completion % over the last
-  30 days / 12 weeks, and a "Habits to check off" card on the dashboard
-- **Goals** — longer-horizon outcomes with milestone breakdowns (target dates,
-  progress bar) and **feeders**: tasks and habits link to a goal from their
-  editors and show up under it, so you can see what's moving each goal forward
-- **Journal** — free-form daily entries plus GTD-style weekly reviews (what went
-  well / what's slipping / next week's focus), grouped by month
-- **Focus mode** (`f` or the ◎ button) — a calm screen with only today's
-  actionable tasks and a bare quick-add
+- **Add in one line.** `call landlord mon 3pm #admin !` becomes an important task
+  on Monday at 3 pm in the Admin project. It also understands `tomorrow`,
+  `weekend`, `next week`, `jan 5`, `in 3 days`, `every 2 weeks` and `every friday`.
+  Each part shows as a button; press it to have that part ignored
+- **Everything can be undone**, from the message at the bottom or with Cmd/Ctrl+Z
+- **Changes save as you type.** There are no Save buttons
+- **Overdue things are sorted once**: today, next week, no date or drop
+- **Keys:** `n` add, `/` search, `1`–`4` switch pages, `Esc` close
+
+It works offline and can be added to a phone's home screen.
 
 ## Setup
 
 ### 1. Two repos
 
-GitHub Pages needs a public repo (on the free plan), but your data must stay
-private — so use two:
+GitHub Pages needs a public repo on the free plan, but your data must stay
+private, so use two:
 
 | Repo | Visibility | Contents |
 |---|---|---|
 | `life-manager` (this code) | public | the app, served by GitHub Pages |
-| `life-data` | **private** | one `data.json` file, written by the app |
+| `life-data` | **private** | your data, written by the app |
 
-Create the private data repo empty (a README is fine) — the app creates
-`data.json` on first sync.
+Create the private one empty. The app makes its files the first time it connects.
 
-### 2. Deploy the app
+### 2. Put the app online
 
-Push this folder to your app repo, then in the repo: **Settings → Pages →
-Deploy from a branch → `main` / root**. Your app is at
-`https://<you>.github.io/life-manager/`.
+Push this folder to the public repo, then choose **Settings → Pages → Deploy from
+a branch → `main` / root**. It appears at `https://<you>.github.io/life-manager/`.
 
 ### 3. Token
 
 GitHub → **Settings → Developer settings → Fine-grained personal access tokens →
 Generate new token**:
 
-- **Repository access:** *Only select repositories* → your data repo, nothing else
-- **Permissions:** Contents → **Read and write**
+- **Repository access:** *Only select repositories*, then your data repo and nothing else
+- **Permissions:** Contents, **Read and write**
 
 ### 4. Connect
 
-Open the app → **Settings** → enter owner, data repo name, and the token →
-**Save & connect**. The token is stored in your browser's localStorage only; it is
-never committed and never sent anywhere except `api.github.com`.
-
-## Local development
-
-No toolchain needed — serve the folder and open it:
-
-```sh
-python3 -m http.server 8000
-# then http://localhost:8000
-```
-
-Run the logic smoke tests (date math, recurrence, store merge/undo) with Node:
-
-```sh
-node test/smoke.mjs
-```
+Open the app, go to **Settings**, fill in your username, the private repo and the
+token, and press **Connect**. Do this once on each device. The token is kept in that
+browser's storage. It is never committed, never shown again and only ever sent to
+`api.github.com`.
 
 ## How sync works
 
-- Every edit is applied to the in-memory store and localStorage immediately
-  (optimistic), then a debounced background push commits the whole doc to the data
-  repo. Commit messages summarize the change, so the repo history doubles as a
-  changelog.
-- Writes include the file's last-known `sha`; if GitHub rejects it (something else
-  committed in between), the app pulls, does an entity-level last-write-wins merge
-  (deletes carry timestamped tombstones), and retries once.
-- Offline or failed pushes keep the dirty state locally and retry — and the startup
-  pull re-detects unsynced local changes, so nothing is lost between sessions.
+- Every change is saved in the browser at once, then sent to GitHub after a few
+  quiet seconds, or straight away when you leave the page. Commit messages say what
+  changed, so the data repo's history is also a changelog.
+- Each kind of thing has its own file (`tasks.json`, `habits.json`, …), so a commit
+  touches only what changed.
+- Coming back to the page fetches what other devices have done.
+- If two devices changed the same file, the app fetches the other version, merges
+  item by item (the newest edit of each item wins, and deletions are remembered for
+  60 days) and tries again.
+- Offline changes wait in the browser and go up later. A line at the top of the page
+  says so; when everything is fine there is no line.
 
-## Data model
+## Data
 
-One flexible base entity shape for every module, stored as a single JSON doc:
+Everything is one flexible shape:
 
 ```js
 {
-  id, type,          // "task" | "event" | (later: habit, goal, contact, reading,
-                     //  journal, bookmark, trip, finance)
+  id, type,          // task, event, habit, goal, journal, reading, bookmark,
+                     // finance, contact or trip
   title, notes,
-  date, dueDate,     // events use date, tasks use dueDate
-  tags: [], project, priority, status,
-  linkedTo: [],
+  date, dueDate,     // events use date (dueDate is their last day), tasks use dueDate
+  project, priority, // priority 'high' means important
+  status, tags, linkedTo,
   createdAt, updatedAt,
-  extra: {}          // type-specific: { recurrence, subtasks, completedAt, ... }
+  extra: {}          // whatever else that kind needs: recurrence, subtasks, log, …
 }
 ```
 
-Later modules (habits, goals, finance…) are filtered views of the same store —
-add a view file under `js/views/`, register it in `js/app.js`, done.
+## Working on it
 
-## Code layout
+Serve the folder and open it:
 
-```
-index.html            app shell
-css/styles.css        theme tokens + all styling (light/dark via CSS variables)
-js/
-  app.js              routing, global search, sync wiring, shortcuts
-  store.js            local-first entity store, undo tombstones, merge logic
-  github.js           Contents API sync engine (sha handling, debounce, retry)
-  models.js           base entity factory + recurrence logic
-  taskModal.js        create/edit modal for tasks and events
-  theme.js, toast.js, utils.js
-  views/              one module per screen: dashboard, tasks, calendar, settings
-test/smoke.mjs        Node tests for the DOM-free logic
+```sh
+python3 -m http.server 8000
 ```
 
-## Phase 3 features (implemented)
+Run the tests, which need only Node and never touch the network:
 
-- **Contacts** — a people ledger with last-contacted tracking, one-tap
-  "touched today", and follow-up reminders that surface when due
-- **Reading library** — to read / reading / finished bands, with a one-line
-  takeaway captured when you finish something
-- **Finance** — net-worth snapshots over time (with sparkline), recurring
-  bills, and monthly budget vs. actual
-- **Links vault** — bookmarks grouped by project (http/https only; unsafe
-  URLs never render as links)
-- **Trips** — itineraries with packing checklists; past trips fold away
-- **Calendar upgrades** — multi-day events (start + end date) and recurring
-  items now project ghost occurrences onto future days
-- **Mobile / PWA** — installable (manifest + icons), offline app shell via a
-  same-origin service worker, scrollable bottom nav
+```sh
+node test/smoke.mjs
+node test/sync.mjs
+```
 
-## Storage layout (v2)
+```
+index.html       the page itself
+css/app.css      all styling, light and dark
+src/
+  app.js         pages, the add box, search, clicks, keys, drags
+  ui.js          dialog, undo, rows
+  editor.js      one editor for every kind of thing
+  views/         what each page shows
+  store.js       the data: saving, undoing, merging
+  github.js      sync
+  plan.js        what's on a day, what's late, projects
+  parse.js       reading the add line
+  models.js      the shape above, and repeats
+  habits.js, utils.js
+sw.js            keeps a copy so the app opens offline
+test/            Node tests
+```
 
-Remote data is split into **one JSON file per module** (`tasks.json`,
-`habits.json`, `goals.json`, `journal.json`, `contacts.json`, `reading.json`,
-`finance.json`, `bookmarks.json`, `trips.json`) so each commit touches only
-what changed and files stay small. Each file has its own sha and conflict
-handling. A repo still holding a single legacy `data.json` is migrated
-automatically on the next connect (the old file is left in place, ignored).
-
-## Roadmap (from the spec)
-
-- Natural-language quick-add, drag-and-drop reordering / calendar drops
-- Analytics, browser notifications, pomodoro, weather (stretch)
+`docs/` holds the briefs from earlier versions.

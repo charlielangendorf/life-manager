@@ -1,0 +1,118 @@
+// GitHub connection, light or dark, and getting data in and out.
+import { store, loadSettings, saveSettings } from '../store.js';
+import { sync } from '../github.js';
+import { esc, download, plural, todayKey } from '../utils.js';
+import { $, actions, toast } from '../ui.js';
+
+// index.html does the same before the first paint. With neither set, the
+// colours follow the device by themselves.
+function applyTheme() {
+  const { theme } = loadSettings();
+  if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+  else delete document.documentElement.dataset.theme;
+}
+
+const field = (id, label, value, hint, type = 'text') => `<div class="fld"><label for="${id}">${label}</label><input id="${id}" type="${type}" value="${esc(value)}" placeholder="${esc(hint)}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>`;
+
+function connection() {
+  if (!sync.configured()) return 'Not connected. Everything is saved on this device only.';
+  if (sync.status === 'error' || sync.status === 'offline') return sync.statusDetail || 'Offline. Changes will go up later.';
+  const at = sync.lastPullAt ? `, last checked at ${new Date(sync.lastPullAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : '';
+  return `Connected${at}.`;
+}
+
+export function settings() {
+  const s = { ...loadSettings(), ...sync.config() };
+  return `<h1>Settings</h1>
+    <h2>GitHub</h2><p class="sub" id="s-state" role="status">${esc(connection())}</p>
+    <form data-form="github" class="setup">
+      ${field('s-owner', 'Username', s.owner || '', 'your GitHub username')}
+      ${field('s-repo', 'Private repo', s.repo || '', 'life-data')}
+      ${field('s-token', 'Token', '', s.token ? 'Saved on this device. Paste a new one to replace it.' : 'github_pat_…', 'password')}
+      <details ${s.branch || s.dir ? 'open' : ''}><summary>Branch and folder</summary>
+      ${field('s-branch', 'Branch', s.branch || '', 'the usual one if blank')}
+      ${field('s-dir', 'Folder', s.dir || '', 'the top of the repo if blank')}</details>
+      <p class="btns"><button class="stampbtn">${sync.configured() ? 'Save and reconnect' : 'Connect'}</button>${sync.configured() ? '<button type="button" class="lnk" data-do="disconnect">Disconnect</button>' : ''}</p>
+    </form>
+    <details><summary>How this works</summary><p class="note">Your items are kept as files in a private GitHub repo, and each change is saved there as a commit. Make a fine-grained token on GitHub (Settings, Developer settings, Fine-grained tokens) that can reach only that repo, with Contents set to read and write. The token stays in this browser and is only ever sent to api.github.com.</p></details>
+    <h2>Look</h2><div class="opts" role="group" aria-label="Look">${[['system', 'Same as device'], ['light', 'Light'], ['dark', 'Dark']].map(([k, label]) => `<button type="button" class="chip ${(s.theme || 'system') === k ? 'on' : ''}" data-do="theme" data-k="${k}" aria-pressed="${(s.theme || 'system') === k}">${label}</button>`).join('')}</div>
+    <h2>Your data</h2><p class="sub">${plural(store.entities.length, 'item')} on this device.</p>
+    <p class="btns"><button type="button" class="chip" data-do="exportjson">Save a copy</button><button type="button" class="chip" data-do="exportcsv">Save as a spreadsheet</button><label class="chip file">Add from a copy<input type="file" id="s-import" class="sr" accept=".json,application/json"></label></p>
+    <p><button type="button" class="lnk late" data-do="clearlocal">Clear this device</button></p>`;
+}
+
+export async function connect() {
+  const value = (id) => $(id).value.trim();
+  const token = value('#s-token');
+  saveSettings({
+    owner: value('#s-owner'),
+    repo: value('#s-repo'),
+    branch: value('#s-branch'),
+    dir: value('#s-dir').replace(/^\/+|\/+$/g, ''),
+    ...(token && { token }),
+  });
+  $('#s-token').value = '';
+  sync.resetConnection();
+  if (!sync.configured()) {
+    toast('Fill in the username, repo and token to connect');
+    return;
+  }
+  toast(await sync.pull() ? 'Connected' : sync.statusDetail || 'That didn’t work');
+  actions.redraw();
+}
+
+function toCsv(entities) {
+  const cols = ['id', 'type', 'title', 'notes', 'project', 'tags', 'priority', 'status', 'date', 'dueDate', 'createdAt', 'updatedAt', 'extra'];
+  const cell = (v) => {
+    const s = v && typeof v === 'object' ? JSON.stringify(v) : String(v ?? '');
+    // A leading = + - or @ would be run as a formula by spreadsheet apps.
+    const safe = /^[=+\-@]/.test(s) ? `'${s}` : s;
+    return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+  };
+  const line = (e) => cols.map((c) => cell(c === 'tags' ? (e.tags || []).join('; ') : e[c])).join(',');
+  return [cols.join(','), ...entities.map(line)].join('\n');
+}
+
+export async function importFile(input) {
+  const [file] = input.files;
+  input.value = '';
+  if (!file) return;
+  try {
+    const doc = JSON.parse(await file.text());
+    if (!Array.isArray(doc.entities)) throw new Error('not a planner copy');
+    const before = store.entities.length;
+    store.mergeRemote(doc);
+    sync.markAllDirty('Add items from a saved copy');
+    toast(`${plural(Math.max(0, store.entities.length - before), 'new item')} added`);
+  } catch {
+    toast('That file isn’t a copy saved from this planner');
+  }
+}
+
+Object.assign(actions, {
+  theme({ dataset }) {
+    saveSettings({ theme: dataset.k });
+    applyTheme();
+    actions.redraw();
+  },
+  exportjson: () => download(`life-manager-${todayKey()}.json`, JSON.stringify(store.exportDoc(), null, 2)),
+  exportcsv: () => download(`life-manager-${todayKey()}.csv`, toCsv(store.entities), 'text/csv'),
+  async disconnect() {
+    if (sync.dirty) await sync.flush();
+    if (sync.dirty && !window.confirm('Some changes haven’t reached GitHub yet. Disconnect anyway? They stay on this device.')) return;
+    saveSettings({ token: '' });
+    sync.resetConnection();
+    actions.redraw();
+  },
+  async clearlocal() {
+    if (sync.dirty) await sync.flush();
+    const connected = sync.configured();
+    const warning = sync.dirty ? 'Some changes haven’t reached GitHub yet and would be lost. ' : '';
+    if (!window.confirm(connected
+      ? `${warning}Clear everything on this device and fetch it again from GitHub?`
+      : 'Clear everything on this device? You aren’t connected to GitHub, so this can’t be undone.')) return;
+    sync.resetConnection();
+    store.clearLocal();
+    if (connected) await sync.pull();
+  },
+});

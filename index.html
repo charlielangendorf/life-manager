@@ -1,78 +1,54 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Life Manager</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>◆</text></svg>">
 <script>
-// Apply the saved theme before first paint to avoid a flash.
+// Set light or dark before anything is drawn, so the page doesn't flash.
 try {
-  var s = JSON.parse(localStorage.getItem('lifeman.settings.v1')) || {};
-  var dark = s.theme === 'dark' ||
-    ((s.theme || 'system') === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  var pref = (JSON.parse(localStorage.getItem('lifeman.settings.v1')) || {}).theme;
+  if (pref === 'light' || pref === 'dark') document.documentElement.dataset.theme = pref;
 } catch (e) {}
 </script>
-<link rel="stylesheet" href="css/styles.css">
-<link rel="stylesheet" href="css/dashboard.css">
-<link rel="stylesheet" href="css/tasks.css">
-<link rel="stylesheet" href="css/calendar.css">
-<link rel="stylesheet" href="css/habits.css">
-<link rel="stylesheet" href="css/goals.css">
-<link rel="stylesheet" href="css/journal.css">
-<link rel="stylesheet" href="css/focus.css">
-<link rel="stylesheet" href="css/contacts.css">
-<link rel="stylesheet" href="css/reading.css">
-<link rel="stylesheet" href="css/finance.css">
-<link rel="stylesheet" href="css/bookmarks.css">
-<link rel="stylesheet" href="css/trips.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cabin:wght@400;600;700&family=Zilla+Slab:wght@600;700&display=swap" crossorigin>
+<link rel="stylesheet" href="css/app.css">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#faf6ec" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#262019" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fdfdfc" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161b23" media="(prefers-color-scheme: dark)">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="LIFE·MGR">
+<meta name="apple-mobile-web-app-title" content="Life Manager">
 </head>
 <body>
-<div class="app">
-  <aside class="sidebar">
-    <div class="logo">LIFE·MGR</div>
-    <nav>
-      <a href="#/dashboard" data-route="dashboard">today</a>
-      <a href="#/tasks" data-route="tasks">tasks</a>
-      <a href="#/calendar" data-route="calendar">calendar</a>
-      <a href="#/habits" data-route="habits">habits</a>
-      <a href="#/goals" data-route="goals">goals</a>
-      <a href="#/journal" data-route="journal">journal</a>
-      <a href="#/contacts" data-route="contacts">contacts</a>
-      <a href="#/reading" data-route="reading">reading</a>
-      <a href="#/finance" data-route="finance">finance</a>
-      <a href="#/bookmarks" data-route="bookmarks">links</a>
-      <a href="#/trips" data-route="trips">trips</a>
-      <a href="#/settings" data-route="settings">settings</a>
-    </nav>
-    <div class="sidebar-foot hint">github-backed · local-first</div>
-  </aside>
-  <div class="main-col">
-    <header class="topbar">
-      <div class="search-wrap">
-        <input id="global-search" placeholder="Search everything…  ( / )" autocomplete="off">
-        <div id="search-results" class="search-results" hidden></div>
-      </div>
-      <span class="spacer"></span>
-      <button id="quick-add-btn" class="primary-btn" title="New item (n)">+ New</button>
-      <button id="focus-btn" class="icon-btn" title="Focus mode (f)">◎</button>
-      <button id="theme-toggle" class="icon-btn" title="Toggle light/dark">◐</button>
-      <span id="sync-status" class="sync-status" data-status="local" title="Sync status — click for settings">local only</span>
-    </header>
-    <main id="view"></main>
+<nav class="side" aria-label="Main">
+  <button id="plus" type="button" aria-label="Add task"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 4v14M4 11h14"/></svg><span>Add task</span></button>
+  <button id="find" type="button"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9.5" cy="9.5" r="6"/><path d="M14 14l5 5"/></svg>Search</button>
+  <a href="#/today"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="16" height="16" rx="3"/><path d="M3 7.5h16"/><circle cx="11" cy="13" r="2" fill="currentColor" stroke="none"/></svg>Today<span class="n" id="count"></span></a>
+  <a href="#/upcoming"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="16" height="16" rx="3"/><path d="M7 11.2l2.6 2.6 5-5.4"/></svg>Tasks</a>
+  <a href="#/habits"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="6.5" cy="6.5" r="3.5" fill="currentColor"/><circle cx="15.5" cy="6.5" r="3.5" fill="currentColor"/><circle cx="6.5" cy="15.5" r="3.5" fill="currentColor"/><circle cx="15.5" cy="15.5" r="3.5"/></svg>Habits</a>
+  <a href="#/notebook"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h11a1 1 0 0 1 1 1v15H6.5A1.5 1.5 0 0 1 5 17.5zM5 17.5A1.5 1.5 0 0 1 6.5 16H17"/></svg>Notebook</a>
+  <div id="books"></div>
+  <div id="projs"></div>
+  <div class="foot"><a href="#/settings">Settings</a></div>
+</nav>
+<div>
+  <div role="status"><a id="sync" href="#/settings" hidden></a></div>
+  <div class="page">
+  <button class="icon" id="find2" type="button" aria-label="Search"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="9.5" cy="9.5" r="6"/><path d="M14 14l5 5"/></svg></button>
+  <main id="main"></main>
   </div>
 </div>
-<datalist id="project-list"></datalist>
-<div id="modal-root"></div>
-<div id="toast-root"></div>
-<script type="module" src="js/app.js"></script>
+<form id="add" autocomplete="off">
+  <div class="addrow"><label class="sr" for="line">Add a task</label><input id="line" placeholder="Add a task" enterkeyhint="done"><button class="stampbtn">Add</button></div>
+  <div class="hint" id="hint"></div>
+</form>
+<dialog id="dialog" tabindex="-1"><div id="dialog-body"></div></dialog>
+<div id="toast" role="status"><span></span><button type="button">Undo</button></div>
+<script type="module" src="src/app.js"></script>
 </body>
 </html>

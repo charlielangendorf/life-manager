@@ -1,85 +1,153 @@
-// Node smoke test for the DOM-free modules. Run: node test/smoke.mjs
+// Tests for everything that doesn't need a page. Run: node test/smoke.mjs
 import assert from 'node:assert/strict';
+import './stubs.mjs';
 
-globalThis.localStorage = {
-  _m: new Map(),
-  getItem(k) { return this._m.get(k) ?? null; },
-  setItem(k, v) { this._m.set(k, String(v)); },
-  removeItem(k) { this._m.delete(k); },
-};
+const u = await import('../src/utils.js');
+const { createEntity, nextOccurrence, spawnNext, repeatLabel } = await import('../src/models.js');
+const p = await import('../src/plan.js');
+const { parseLine, parseBill } = await import('../src/parse.js');
+const { progress, toggleLog } = await import('../src/habits.js');
+const { store } = await import('../src/store.js');
 
-const { addDays, addMonths, dateKey, parseDate, timeOf, startOfWeekKey } = await import('../js/utils.js');
-const { createEntity, nextOccurrence, spawnNext } = await import('../js/models.js');
-const { store } = await import('../js/store.js');
+const T = '2026-07-02'; // a Thursday
+const every = (freq, interval = 1) => ({ recurrence: { freq, interval } });
 
-// ---- date helpers ----
-assert.equal(addDays('2026-07-02', 1), '2026-07-03');
-assert.equal(addDays('2026-12-31', 1), '2027-01-01');
-assert.equal(addMonths('2026-01-31', 1), '2026-02-28'); // clamps to month end
-assert.equal(addMonths('2026-11-15', 2), '2027-01-15'); // year rollover
-assert.equal(timeOf('2026-07-02T17:30'), '17:30');
-assert.equal(timeOf('2026-07-02'), '');
-assert.equal(startOfWeekKey('2026-07-02'), '2026-06-28'); // Thu -> preceding Sun
-assert.equal(dateKey(parseDate('2026-07-02T09:15')), '2026-07-02');
+// ---- days ----
+assert.equal(u.addDays('2026-12-31', 1), '2027-01-01');
+assert.equal(u.addMonths('2026-01-31', 1), '2026-02-28');
+assert.equal(u.addMonths('2026-11-15', 2), '2027-01-15');
+assert.equal(u.timeOf('2026-07-02T17:30'), '17:30');
+assert.equal(u.timeOf('2026-07-02'), '');
+assert.equal(u.startOfWeek(T), '2026-06-28');
+assert.equal(u.weekend(T), '2026-07-04');
+assert.equal(u.nextMonday(T), '2026-07-06');
+assert.equal(u.nextMonday('2026-07-06'), '2026-07-13');
+assert.equal(u.relDay('2026-07-03', T), 'tomorrow');
+assert.equal(u.relDay('2026-07-06', T), 'Monday');
+assert.equal(u.clock('15:00'), '3 pm');
+assert.equal(u.clock('00:30'), '12:30 am');
+assert.equal(u.ordinal(11), '11th');
+assert.equal(u.money(27.5), '27.50');
+assert.equal(u.money(1450), '1,450');
+assert.equal(u.safeUrl('javascript:alert(1)'), null);
+assert.equal(u.safeUrl('example.com'), 'https://example.com/');
+assert.equal(u.esc('<b a="1">'), '&#60;b a=&#34;1&#34;&#62;');
 
-// ---- recurrence ----
-const weekly = createEntity({
-  title: 'Run', dueDate: '2026-07-02',
-  extra: { recurrence: { freq: 'weekly', interval: 1 } },
-});
-assert.equal(nextOccurrence(weekly), '2026-07-09');
-const spawned = spawnNext(weekly);
-assert.equal(spawned.dueDate, '2026-07-09');
-assert.notEqual(spawned.id, weekly.id);
-assert.equal(spawned.status, 'todo');
+// ---- repeats: the next one is always after today ----
+const run = createEntity({ title: 'Run', dueDate: T, extra: every('weekly') });
+assert.equal(nextOccurrence(run, T), '2026-07-09');
+assert.equal(nextOccurrence(run, '2026-07-20'), '2026-07-23'); // finished weeks late
+assert.equal(nextOccurrence(createEntity({ dueDate: `${T}T09:30`, extra: every('daily') }), T), '2026-07-03T09:30');
+assert.equal(nextOccurrence(createEntity({ dueDate: '2026-01-31', extra: every('monthly') }), '2026-02-28'), '2026-03-31');
+assert.equal(nextOccurrence(createEntity({ dueDate: T }), T), null);
+const copy = spawnNext({ ...run, extra: { ...run.extra, subtasks: [{ id: 'a', title: 'Shoes', done: true }], completedAt: 'x' } }, T);
+assert.notEqual(copy.id, run.id);
+assert.equal(copy.extra.subtasks[0].done, false);
+assert.equal(copy.extra.completedAt, undefined);
+assert.equal(repeatLabel({ freq: 'weekly', interval: 2 }), 'every 2 weeks');
 
-const timed = createEntity({
-  title: 'Standup', dueDate: '2026-07-02T09:30',
-  extra: { recurrence: { freq: 'daily', interval: 1 } },
-});
-assert.equal(nextOccurrence(timed), '2026-07-03T09:30'); // keeps the time
+// ---- what's on a day ----
+const on = (list, day, today = T) => p.itemsOn(list, day, today).map((x) => x.e.title + (x.ghost ? '*' : ''));
+const seminar = createEntity({ type: 'event', title: 'Seminar', date: '2026-06-04T10:00', extra: every('weekly') });
+const away = createEntity({ type: 'event', title: 'Away', date: '2026-07-01', dueDate: '2026-07-03' });
+assert.deepEqual(on([seminar], T), ['Seminar']);             // a repeating event past its first date
+assert.deepEqual(on([seminar], '2026-07-09'), ['Seminar']);
+assert.deepEqual(on([seminar], '2026-07-08'), []);
+assert.deepEqual(on([away], '2026-07-03'), ['Away']);
+assert.deepEqual(on([away], '2026-07-04'), []);
+assert.deepEqual(on([run], '2026-07-09'), ['Run*']);          // coming repeat of a task
+assert.equal(p.isPast(away, '2026-07-04'), true);
+assert.equal(p.isPast(seminar, '2026-07-04'), false);
 
-// ---- store CRUD + undo tombstones ----
-const t = store.add({ title: 'Test task', dueDate: '2026-07-03' });
-assert.ok(store.get(t.id));
-store.update(t.id, { title: 'Renamed' });
-assert.equal(store.get(t.id).title, 'Renamed');
-const removed = store.remove(t.id);
+const late = createEntity({ title: 'Old', dueDate: '2026-06-30' });
+const lateDaily = createEntity({ title: 'Daily', dueDate: '2026-06-30', extra: every('daily') });
+assert.deepEqual(p.lateItems([late, lateDaily, run], T).map((e) => e.title), ['Old']);
+assert.deepEqual(on([late, lateDaily], T), ['Daily']);
+
+// Finished at 11 pm local time still counts as that day.
+const night = createEntity({ title: 'Night', status: 'done', extra: { completedAt: new Date(2026, 6, 2, 23, 0).toISOString() } });
+assert.equal(p.doneDay(night), T);
+assert.deepEqual(on([night], T), ['Night']);
+
+assert.deepEqual(p.moveTo(away, '2026-08-01'), { date: '2026-08-01', dueDate: '2026-08-03' });
+assert.deepEqual(p.moveTo({ type: 'task', dueDate: `${T}T09:00` }, '2026-07-05'), { dueDate: '2026-07-05T09:00' });
+assert.deepEqual(p.moveTo({ type: 'task', dueDate: T }, null), { dueDate: null });
+
+const named = [createEntity({ project: 'job search', createdAt: '2' }), createEntity({ project: 'Job search', createdAt: '1' }), createEntity({ project: 'Home', createdAt: '3' })];
+assert.deepEqual(p.projectNames(named), ['Job search', 'Home']);
+assert.equal(p.matchProject(['Job search'], 'job-search'), 'Job search');
+assert.equal(p.matchProject([], ''), null);
+
+// ---- the add line ----
+const read = (s, skip) => parseLine(s, { today: T, skip: new Set(skip) });
+assert.deepEqual(read('call landlord mon 3pm #admin !'), { project: 'admin', star: true, time: '15:00', date: '2026-07-06', title: 'call landlord' });
+assert.equal(read('call landlord mon', ['date']).title, 'call landlord mon');
+assert.deepEqual(read('water plants every 2 days'), { repeat: { freq: 'daily', interval: 2 }, title: 'water plants' });
+assert.deepEqual(read('stretch every tuesday at 7'), { repeat: { freq: 'weekly', interval: 1 }, date: '2026-07-07', time: '19:00', title: 'stretch' });
+assert.equal(read('essay sept 3').date, '2026-09-03');
+assert.equal(read('tax jan 5').date, '2027-01-05');
+assert.equal(read('dinner on friday at noon').time, '12:00');
+assert.equal(read('plan the next friday thing').title, 'plan the thing');
+for (const plain of ['read 7 pages', 'march on', 'buy sunscreen', 'decide 5 things', 'monitor the build', 'marry 3 ideas', 'step 3/4 of 13/40']) {
+  const got = read(plain);
+  assert.ok(got.title === plain || plain.startsWith('step'), `${plain} → ${JSON.stringify(got)}`);
+}
+assert.deepEqual(parseBill('Rent 1,450 on the 1st'), { title: 'Rent', amount: 1450, dueDay: 1 });
+assert.deepEqual(parseBill('Phone $35.50 due 21st'), { title: 'Phone', amount: 35.5, dueDay: 21 });
+
+// ---- habits ----
+const log = Object.fromEntries(['2026-06-28', '2026-06-30', '2026-07-01', '2026-06-25'].map((d) => [d, { done: true }]));
+assert.equal(progress({ extra: { log } }, T), '3 of 7');
+assert.equal(progress({ extra: { log, frequency: 'weekly', weeklyTarget: 3 } }, T), '3 of 3 this week');
+assert.equal(toggleLog(toggleLog({}, T), T)[T], undefined);
+assert.deepEqual(toggleLog({ [T]: { done: true, note: 'windy' } }, T)[T], { done: false, note: 'windy' });
+
+// ---- saving, undoing ----
+const heard = [];
+store.subscribe((changes) => heard.push(changes.map((c) => c.verb)));
+const t = store.add({ title: 'Test task', extra: { note: 1 } });
+const step = store.record(() => store.update(t.id, { title: 'Renamed', extra: { note: 1, more: 2 } }));
+store.update(t.id, { notes: 'typed later' }); // must survive the undo
+store.revert(step);
+assert.deepEqual([store.get(t.id).title, store.get(t.id).notes, store.get(t.id).extra], ['Test task', 'typed later', { note: 1 }]);
+const gone = store.record(() => store.remove(t.id));
 assert.equal(store.get(t.id), undefined);
 assert.ok(store.deleted[t.id]);
-store.restore(removed);
-assert.ok(store.get(t.id));
+store.revert(gone);
+assert.equal(store.get(t.id).title, 'Test task');
 assert.equal(store.deleted[t.id], undefined);
+heard.length = 0;
+store.batch(() => { store.add({ title: 'a' }); store.add({ title: 'b' }); });
+assert.deepEqual(heard, [['add', 'add']]);
 
-// ---- completing a recurring task spawns the next occurrence ----
-const r2 = store.add({
-  title: 'Daily thing', dueDate: '2026-07-02',
-  extra: { recurrence: { freq: 'daily', interval: 2 } },
-});
-store.toggleComplete(r2.id);
-assert.equal(store.get(r2.id).status, 'done');
-const follower = store.all('task').find((e) => e.title === 'Daily thing' && e.status === 'todo');
-assert.equal(follower.dueDate, '2026-07-04');
+// ---- crossing off a repeating task, and changing your mind ----
+const daily = store.add({ title: 'Daily thing', dueDate: T, extra: every('daily', 2) });
+const next = store.toggleComplete(daily.id, T);
+assert.equal(store.get(next.id).dueDate, '2026-07-04');
+store.toggleComplete(daily.id, T);
+assert.equal(store.get(daily.id).status, 'todo');
+assert.equal(store.get(next.id), undefined); // no duplicate left behind
+const kept = store.toggleComplete(daily.id, T);
+await new Promise((r) => setTimeout(r, 5));
+store.update(kept.id, { notes: 'changed' });
+store.toggleComplete(daily.id, T);
+assert.ok(store.get(kept.id)); // edited copies are never thrown away
 
-// ---- merge: newer remote version wins ----
-const local = store.add({ title: 'Local version' });
-store.mergeRemote({
-  entities: [{ ...local, title: 'Remote version', updatedAt: new Date(Date.now() + 1000).toISOString() }],
-  deleted: {},
-});
-assert.equal(store.get(local.id).title, 'Remote version');
-
-// ---- merge: local tombstone beats an older remote copy ----
+// ---- merging ----
+const at = (ms) => new Date(Date.now() + ms).toISOString();
+const mine = store.add({ title: 'Mine' });
+assert.equal(store.mergeRemote({ entities: [{ ...mine, title: 'Theirs', updatedAt: at(1000) }] }), true);
+assert.equal(store.get(mine.id).title, 'Theirs');
+assert.equal(store.mergeRemote({ entities: [{ ...mine, title: 'Older', updatedAt: at(-1000) }] }), false);
+assert.equal(store.get(mine.id).title, 'Theirs');
 const dead = store.add({ title: 'Doomed' });
 await new Promise((r) => setTimeout(r, 5));
 store.remove(dead.id);
-store.mergeRemote({ entities: [{ ...dead }], deleted: {} });
+store.mergeRemote({ entities: [{ ...dead }] });
 assert.equal(store.get(dead.id), undefined);
-
-// ---- docEquals reflects sync state ----
-const doc = store.exportDoc();
-assert.ok(store.docEquals(JSON.parse(JSON.stringify(doc))));
+const doc = store.docForFile('tasks.json');
+assert.ok(store.matchesFile('tasks.json', { ...doc, deleted: {} }));
 store.add({ title: 'One more' });
-assert.ok(!store.docEquals(doc));
+assert.ok(!store.matchesFile('tasks.json', doc));
 
 console.log('All smoke tests passed.');

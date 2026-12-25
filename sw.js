@@ -1,12 +1,10 @@
-// Offline app shell: network-first for same-origin GETs, falling back to the
-// last cached copy (and to index.html for navigations). GitHub API calls are
-// cross-origin and never intercepted, so sync behavior is untouched — the
-// app's own offline queue in js/github.js keeps handling data.
-const CACHE = 'lifemgr-shell-v1';
+// Lets the planner open without a connection: always try the network first,
+// keep a copy, and fall back to it offline. Calls to GitHub's API are never
+// touched; github.js looks after the data itself.
+const CACHE = 'lifemgr-shell-v2';
+const FONTS = ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
 
-self.addEventListener('install', () => {
-  self.skipWaiting();
-});
+self.addEventListener('install', () => self.skipWaiting());
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
@@ -16,19 +14,31 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+const keep = (req, res) => {
+  if (res.ok) {
+    const copy = res.clone();
+    caches.open(CACHE).then((c) => c.put(req, copy));
+  }
+  return res;
+};
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET' || !req.url.startsWith(self.location.origin)) return;
+  if (req.method !== 'GET') return;
+  const { origin } = new URL(req.url);
+  if (FONTS.includes(origin)) {
+    // Fonts don't change, so a saved copy is as good as a new one.
+    event.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => keep(req, res))));
+    return;
+  }
+  if (origin !== self.location.origin) return;
+  // 'no-cache' asks the server whether each file is still current, so an
+  // update never arrives as a mix of old and new files.
   event.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy));
-        }
-        return res;
-      })
+    fetch(req, { cache: 'no-cache' })
+      .then((res) => keep(req, res))
       .catch(() => caches.match(req).then((hit) => hit
-        || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error()))),
+        || (req.mode === 'navigate' && caches.match('./'))
+        || Response.error())),
   );
 });
