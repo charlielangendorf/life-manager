@@ -173,4 +173,20 @@ assert.equal(p.inProject(createEntity(), ''), false);
 assert.equal(u.shortDay('2027-01-08', '2026-12-25'), 'Jan 8');
 assert.equal(u.shortDay('2027-11-08', '2026-12-25'), 'Nov 8, 2027');
 
+// ---- the week view: side by side, past midnight, and which hours to show ----
+const { layDay, hoursShown } = await import('../src/daygrid.js');
+const timedOn = (day, date, end) => ({ day, start: date.slice(0, 10), e: { type: 'event', date, dueDate: null, google: { end } } });
+const wed = '2026-12-23';
+const laid = layDay([
+  timedOn(wed, `${wed}T10:00`, `${wed}T11:00`), timedOn(wed, `${wed}T10:30`, `${wed}T11:30`), timedOn(wed, `${wed}T11:30`, `${wed}T12:00`),
+  timedOn(wed, wed, wed), timedOn(wed, `${wed}T23:00`, '2026-12-24T01:00'), timedOn(wed, '2026-12-22T22:00', `${wed}T06:00`),
+]);
+assert.equal(laid.whole.length, 1);
+assert.deepEqual(laid.timed.map((b) => [b.from, b.to, b.col, b.of]), [[0, 6, 0, 1], [10, 11, 0, 2], [10.5, 11.5, 1, 2], [11.5, 12, 0, 1], [23, 24, 0, 1]]);
+assert.deepEqual(hoursShown([laid]), [8, 24]);
+assert.deepEqual(hoursShown([layDay([])]), [8, 20]);
+const lateOne = createEntity({ type: 'task', dueDate: `${wed}T23:50`, extra: { deadline: `${wed}T23:59` } });
+assert.deepEqual(layDay([{ e: lateOne, day: wed, start: wed }]).timed.map((b) => [b.from, b.to]), [[23.5, 24]]);
+assert.equal(layDay([{ e: lateOne, day: wed, start: wed, due: true }]).whole.length, 1);
+
 console.log('All smoke tests passed.');

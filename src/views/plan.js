@@ -1,15 +1,12 @@
-// Today, the three Tasks tabs, and a project's own page.
+// Today, the two Tasks tabs, and a project's own page.
 import { store } from '../store.js';
-import { esc, cap, todayKey, addDays, addMonths, parseDay, fmt, fullDay, plural } from '../utils.js';
+import { esc, cap, todayKey, addDays, fmt, fullDay } from '../utils.js';
 import { lateItems, undated, doneSince, dayOf, isOpen, isPast, inProject, projectNames, slug } from '../plan.js';
 import { isDayDone, progress } from '../habits.js';
 import {
-  rows, onDay, dayRows, doneOn, doneFold, addRow, addPlus, addSpot, noteRow, linkRow, fold,
+  rows, dayRows, doneOn, doneFold, addRow, addPlus, addSpot, noteRow, linkRow, fold,
   projectClass, projectHref, currentProjects, sectionsOf,
 } from '../ui.js';
-
-// The calendar's month and chosen day, kept while moving between pages.
-export const calendar = { day: todayKey(), month: todayKey().slice(0, 7) };
 
 // ---- today ----
 
@@ -42,9 +39,9 @@ export function today() {
       <textarea id="jot" rows="2" data-save="journal" data-day="${day}" placeholder="How was today?">${esc(entryFor(day)?.notes)}</textarea></section>`;
 }
 
-// ---- tasks: the week, the month, or by project ----
+// ---- tasks: the week, or by project ----
 
-const tabs = (now) => `<h1>Tasks</h1><nav class="seg" aria-label="Tasks">${[['upcoming', 'Next 7 days'], ['calendar', 'Month'], ['tasks', 'By project']]
+const tabs = (now) => `<h1>Tasks</h1><nav class="seg" aria-label="Tasks">${[['upcoming', 'Next 7 days'], ['tasks', 'By project']]
   .map(([page, label]) => `<a href="#/${page}" ${page === now ? 'aria-current="page"' : ''}>${label}</a>`).join('')}</nav>`;
 
 // A heading with a + that adds under it.
@@ -57,22 +54,6 @@ export function upcoming() {
     const day = addDays(start, n);
     return `<section class="day" data-drop="${day}">${head(`${fmt(day, { month: 'short', day: 'numeric' })}<span>${n === 1 ? 'Tomorrow' : fmt(day, { weekday: 'long' })}</span>`, { at: day, day }, `Add on ${fullDay(day)}`)}${dayRows(day)}${addSpot(day)}</section>`;
   }).join('')}<section data-drop="">${fold('undated', 'No date yet', pool.length, rows(pool))}</section>`;
-}
-
-export function month() {
-  const first = `${calendar.month}-01`;
-  const lead = parseDay(first).getDay();
-  const length = parseDay(addDays(addMonths(first, 1), -1)).getDate();
-  const cells = Array.from({ length: Math.ceil((lead + length) / 7) * 7 }, (_, n) => addDays(first, n - lead));
-  const today = todayKey();
-  return `${tabs('calendar')}
-    <div class="mhead"><h2>${fmt(first, { month: 'long', year: 'numeric' })}</h2>${calendar.month === today.slice(0, 7) ? '' : '<button type="button" class="lnk" data-do="thismonth">This month</button>'}<span><button type="button" class="icon" data-do="month" data-n="-1" aria-label="Previous month">‹</button><button type="button" class="icon" data-do="month" data-n="1" aria-label="Next month">›</button></span></div>
-    <div class="month">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => `<small aria-hidden="true">${d}</small>`).join('')}
-    ${cells.map((day) => {
-    const list = onDay(day);
-    return `<button type="button" class="cell ${day.startsWith(calendar.month) ? '' : 'out'} ${day === today ? 'now' : ''}" data-do="day" data-day="${day}" data-drop="${day}" aria-pressed="${day === calendar.day}" aria-label="${fullDay(day)}, ${plural(list.length, 'item')}"><b>${Number(day.slice(8))}</b><span class="dots">${list.slice(0, 3).map((p) => `<i class="${p.e.project ? projectClass(p.e.project) : ''}"></i>`).join('')}</span></button>`;
-  }).join('')}</div>
-    <h2>${fullDay(calendar.day)}</h2>${dayRows(calendar.day) || '<p class="note">Nothing planned.</p>'}${addRow({ at: calendar.day, day: calendar.day })}${doneOn(calendar.day)}`;
 }
 
 const byDay = (a, b) => (dayOf(a) || '9').localeCompare(dayOf(b) || '9');

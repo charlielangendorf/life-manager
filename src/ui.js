@@ -10,6 +10,8 @@ import { googleOn, calendars } from './google.js';
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
+export const wide = matchMedia('(min-width: 861px)'); // there's room for the sidebar
+
 export const actions = {};
 
 // The page and whatever follows it in the address, as in #/project/admin.
@@ -195,17 +197,23 @@ export const rows = (list, options = {}) => (list.length ? `<ul>${list.map((e) =
 
 // An event from Google Calendar. It can't be changed here, so tapping it opens
 // that day over there.
+export const googleLink = (day) => `https://calendar.google.com/calendar/r/day/${day.replace(/-0?/g, '/')}`;
 const googleTitle = (e, day, cls = '') => (e.google.cal.google
-  ? `<a class="${cls}" href="https://calendar.google.com/calendar/r/day/${day.replace(/-0?/g, '/')}" target="_blank" rel="noopener" aria-label="${esc(e.title)}, open in Google Calendar">${esc(e.title)}</a>`
+  ? `<a class="${cls}" href="${googleLink(day)}" target="_blank" rel="noopener" aria-label="${esc(e.title)}, open in Google Calendar">${esc(e.title)}</a>`
   : `<span class="${cls}">${esc(e.title)}</span>`);
+
+export function googleTime(e, { day, start }) {
+  const { end } = e.google;
+  const last = e.dueDate || start;
+  if (!timeOf(e.date)) return e.dueDate ? `All day, until ${relDay(last)}` : 'All day';
+  if (!e.dueDate) return clock(timeOf(e.date)) + (end > e.date ? ` to ${clock(timeOf(end))}` : '');
+  if (day === start) return `${clock(timeOf(e.date))}, until ${relDay(last)}`;
+  return day === last && timeOf(end) !== '00:00' ? `Until ${clock(timeOf(end))}` : 'All day';
+}
 
 function googleRow(e, { day, start }) {
   const { end, where, cal } = e.google;
-  const last = e.dueDate || start;
-  let when = 'All day';
-  if (!e.dueDate) when = clock(timeOf(e.date)) + (end > e.date ? ` to ${clock(timeOf(end))}` : '');
-  else if (day === start) when = `${clock(timeOf(e.date))}, until ${relDay(last)}`;
-  else if (day === last && timeOf(end) !== '00:00') when = `Until ${clock(timeOf(end))}`;
+  const when = googleTime(e, { day, start });
   const now = new Date();
   const over = end <= `${todayKey()}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
   return `<li class="row gcal ${over ? 'ghost' : ''}"><span class="dot">${ICON.calendar}</span><div class="what">${googleTitle(e, day, 'ttl')}<span class="when">${esc([when, where].filter(Boolean).join(', '))}</span></div>
@@ -214,7 +222,7 @@ function googleRow(e, { day, start }) {
 
 // Everything on one day: the planner's own items and Google's events together.
 export const onDay = (day) => [...itemsOn(store.entities, day), ...googleOn(day)].sort(byTime);
-const finished = (p) => !p.e.google && !isOpen(p.e);
+export const finished = (p) => !p.e.google && !isOpen(p.e);
 // Whole-day ones, like a holiday, share one quiet line instead of a row each.
 // What's crossed off is left to doneFold.
 export const dayRows = (day) => {

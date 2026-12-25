@@ -10,7 +10,9 @@ goes on GitHub Pages as it is.
 ## What's in it
 
 - **Today**: habits to tick, the day's tasks and events, and a journal box
-- **Tasks**: the next 7 days, a month calendar, or everything by project. Drag
+- **Calendar**: a month or a week, with tasks and Google Calendar events together. On a
+  phone it's a month with the chosen day listed underneath
+- **Tasks**: the next 7 days, or everything by project. Drag
   something to another day, project or heading, or use the calendar button next to it
 - **Projects**: each has its own page, which can be split up with headings
 - **Habits**: five weeks of each habit. Any past day can be filled in, and a
@@ -153,6 +155,7 @@ src/
   store.js       the data: saving, undoing, merging
   github.js      sync
   google.js      events copied from Google Calendar
+  daygrid.js     where things go in the calendar's week
   plan.js        what's on a day, what's late, projects
   parse.js       reading the add line
   models.js      the shape above, and repeats

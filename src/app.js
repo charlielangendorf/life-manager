@@ -3,7 +3,7 @@
 import { store } from './store.js';
 import { sync } from './github.js';
 import { onGoogle, findGoogle } from './google.js';
-import { esc, relDay, todayKey, addMonths, nextMonday } from './utils.js';
+import { esc, relDay, todayKey, nextMonday } from './utils.js';
 import { dayOf, deadlineOf, isItem, isOpen, itemsOn, lateItems, moveTo, projectNames, inProject } from './plan.js';
 import {
   $, $$, actions, act, undo, openDialog, closeDialog, finishDialog, closeButton,
@@ -12,12 +12,13 @@ import {
 import { openEditor, editorInput, editorLeaving, editorLost, setDayInEditor, moveChips } from './editor.js';
 import { openAdd, liftAdd, settleAdd, escapeAdd, dueWords } from './addbox.js';
 import { nameGiven, moveInto } from './projects.js';
-import { today, upcoming, month, byProject, project, calendar } from './views/plan.js';
+import { today, upcoming, byProject, project } from './views/plan.js';
+import { calendarPage, calendar, moveNow } from './views/calendar.js';
 import { habits, addHabit } from './views/habits.js';
 import { notebook, pageList, pageOf, addToPage, saveText } from './views/notebook.js';
 import { settings, connect, importFile } from './views/settings.js';
 
-const PAGES = { today, upcoming, calendar: month, tasks: byProject, project, habits, notebook, settings };
+const PAGES = { today, upcoming, calendar: calendarPage, tasks: byProject, project, habits, notebook, settings };
 
 // Addresses from the old layout still work.
 const MOVED = {
@@ -66,6 +67,7 @@ function draw() {
   liftAdd();
   main.innerHTML = PAGES[page](arg);
   settleAdd();
+  moveNow();
   $$('textarea', main).forEach(grow);
   drawSide(page, arg);
 }
@@ -79,7 +81,7 @@ function drawSide(page, arg) {
     const open = store.all('task').filter((e) => isOpen(e) && inProject(e, name)).length;
     return `<a href="${esc(projectHref(name))}"><span class="pdot ${projectClass(name)}"></span><span class="pname">${esc(name)}</span><span class="n">${open || ''}</span></a>`;
   }).join('')}`;
-  const place = { calendar: 'upcoming', tasks: 'upcoming', project: 'upcoming' }[page] || page;
+  const place = { tasks: 'upcoming', project: 'upcoming' }[page] || page;
   const exact = page === 'project' ? projectHref(arg) : `#/${page}/${arg}`;
   for (const a of $$('.side a')) {
     const href = a.getAttribute('href');
@@ -215,20 +217,6 @@ Object.assign(actions, {
     toggleFold(el.dataset.k);
     actions.redraw();
   },
-  day(el) {
-    calendar.day = el.dataset.day;
-    calendar.month = calendar.day.slice(0, 7);
-    actions.redraw();
-  },
-  month(el) {
-    calendar.month = addMonths(`${calendar.month}-01`, Number(el.dataset.n)).slice(0, 7);
-    actions.redraw();
-  },
-  thismonth() {
-    calendar.day = todayKey();
-    calendar.month = calendar.day.slice(0, 7);
-    actions.redraw();
-  },
   goto(el) {
     const e = store.get(el.dataset.found);
     if (e) {
@@ -330,7 +318,7 @@ let dragging = null;
 const clearDrop = (except) => $$('.drop').forEach((el) => el !== except && el.classList.remove('drop'));
 
 document.addEventListener('dragstart', (ev) => {
-  const el = ev.target.closest?.('.row[draggable]');
+  const el = ev.target.closest?.('[data-id][draggable]');
   if (!el) return;
   dragging = el.dataset.id;
   ev.dataTransfer.effectAllowed = 'move';
@@ -372,6 +360,7 @@ sync.onStatus((status, detail) => {
 
 let shownDay = todayKey();
 function newDay() {
+  moveNow();
   if (shownDay === todayKey()) return;
   if (calendar.day === shownDay) {
     calendar.day = todayKey();

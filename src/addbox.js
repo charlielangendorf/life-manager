@@ -6,15 +6,14 @@ import { esc, cap, clock, relDay, timeOf, todayKey, addDays, weekend, nextMonday
 import { repeatLabel } from './models.js';
 import { parseLine } from './parse.js';
 import { moveTo, projectNames, matchProject, slug } from './plan.js';
-import { $, act, route, projectClass, currentProjects, ensureProject, sectionsOf } from './ui.js';
-import { calendar } from './views/plan.js';
+import { $, wide, act, route, projectClass, currentProjects, ensureProject, sectionsOf } from './ui.js';
+import { calendar } from './views/calendar.js';
 
 const main = $('#main');
 const add = $('#add');
 const line = $('#line');
 const picks = $('#picks');
 const choices = $('#choices');
-const wide = matchMedia('(min-width: 861px)');
 
 let base = {}; // what the place it was opened from stands for: { day, project, section }
 let pick = {}; // chosen with the buttons, which wins over what's typed
