@@ -1,6 +1,6 @@
 // One flexible shape for everything the planner stores (tasks, events, habits,
 // goals, journal entries, …), plus how repeating things step forward.
-import { uid, addDays, addMonths, todayKey } from './utils.js';
+import { uid, addDays, addMonths, daysBetween, todayKey } from './utils.js';
 
 export function createEntity(partial = {}) {
   const now = new Date().toISOString();
@@ -10,7 +10,7 @@ export function createEntity(partial = {}) {
     title: '',
     notes: '',
     date: null,      // events: when it happens
-    dueDate: null,   // tasks: when it's due. events: last day of a longer event
+    dueDate: null,   // tasks: the day you plan to do it. events: last day of a longer event
     tags: [],
     project: null,
     priority: null,  // 'high' means important; older items may say medium or low
@@ -18,7 +18,7 @@ export function createEntity(partial = {}) {
     linkedTo: [],
     createdAt: now,
     updatedAt: now,
-    extra: {},       // type-specific: { recurrence, subtasks, completedAt, … }
+    extra: {},       // type-specific: { recurrence, subtasks, deadline, section, … }
     ...partial,
   };
 }
@@ -60,6 +60,11 @@ export function spawnNext(entity, today = todayKey()) {
   const copy = createEntity({ ...rest, status: 'todo' });
   if (entity.type === 'event') copy.date = next;
   else copy.dueDate = next;
+  if (copy.extra.deadline) {
+    // The next one gets the same number of days to finish.
+    const { deadline } = copy.extra;
+    copy.extra.deadline = addDays(next, daysBetween((entity.dueDate || deadline).slice(0, 10), deadline.slice(0, 10))) + deadline.slice(10);
+  }
   if (Array.isArray(copy.extra.subtasks)) {
     copy.extra.subtasks = copy.extra.subtasks.map((s) => ({ ...s, done: false }));
   }

@@ -8,7 +8,7 @@ import {
 import { doneSince, lateItems, isOpen } from '../plan.js';
 import { parseBill } from '../parse.js';
 import { progress } from '../habits.js';
-import { $, actions, act, toast, rows, noteRow, linkRow, fold } from '../ui.js';
+import { $, actions, act, toast, rows, noteRow, linkRow, fold, doneFold } from '../ui.js';
 import { openEditor, openNew, READING } from '../editor.js';
 import { goalNext, entryFor } from './plan.js';
 
@@ -72,7 +72,7 @@ function review() {
     .sort((a, b) => b.date.localeCompare(a.date));
   return `<p>You crossed off <mark>${plural(done.length, 'thing')}</mark> in the last 7 days${late ? `, and ${late} carried over` : ''}.</p>
     ${late ? '<button type="button" class="lnk" data-do="sort">Sort what carried over</button>' : ''}
-    ${done.length ? `<h2>Crossed off</h2>${rows(done)}` : ''}
+    ${doneFold(done)}
     ${habits.length ? `<h2>Habits</h2><ul>${habits.map((h) => noteRow(h, { under: progress(h) })).join('')}</ul>` : ''}
     <h2><label for="review">What should next week be about?</label></h2>
     <textarea id="review" rows="3" data-save="review" data-day="${today}">${esc(reviewFor(today)?.extra.review?.nextFocus)}</textarea>

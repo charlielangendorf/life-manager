@@ -1,6 +1,7 @@
 // GitHub connection, light or dark, and getting data in and out.
 import { store, loadSettings, saveSettings } from '../store.js';
 import { sync } from '../github.js';
+import { calendars, setGoogle } from '../google.js';
 import { esc, download, plural, todayKey } from '../utils.js';
 import { $, actions, toast } from '../ui.js';
 
@@ -21,6 +22,22 @@ function connection() {
   return `Connected${at}.`;
 }
 
+function googleHelp() {
+  if (!sync.configured()) return '';
+  const { owner, repo } = sync.config();
+  const site = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+  const link = (path, label) => `<a href="${esc(site + path)}" target="_blank" rel="noopener">${label}</a>`;
+  const list = calendars();
+  const names = list?.map((c) => c.name).filter(Boolean).join(', ');
+  return `<h2>Google Calendar</h2>
+    <p class="sub">${list ? `Showing ${names ? esc(names) : 'your events'}. Changes over there arrive within the hour.` : 'Your events can show up next to your tasks. They stay read-only here.'}</p>
+    <details><summary>${list ? 'Change or add a calendar' : 'Set it up'}</summary><ol class="steps">
+      <li>On a computer, open <a href="https://calendar.google.com/calendar/r/settings" target="_blank" rel="noopener">Google Calendar settings</a>, choose your calendar on the left, and copy its <b>Secret address in iCal format</b>.</li>
+      <li>Open ${link('/settings/secrets/actions', 'your data repo’s secrets')} and save it as <b>CALENDAR_URLS</b>. For more than one calendar, put each address on its own line.</li>
+      <li>Open ${link('/actions/workflows/calendar.yml', 'the calendar job')} and press <b>Run workflow</b>, or wait for its next turn. If that page is missing, the README says which two files to add.</li></ol>
+      <p class="note">Anyone with that address can read your calendar, so don’t paste it anywhere else, including here.</p></details>`;
+}
+
 export function settings() {
   const s = { ...loadSettings(), ...sync.config() };
   return `<h1>Settings</h1>
@@ -35,6 +52,7 @@ export function settings() {
       <p class="btns"><button class="stampbtn">${sync.configured() ? 'Save and reconnect' : 'Connect'}</button>${sync.configured() ? '<button type="button" class="lnk" data-do="disconnect">Disconnect</button>' : ''}</p>
     </form>
     <details><summary>How this works</summary><p class="note">Your items are kept as files in a private GitHub repo, and each change is saved there as a commit. Make a fine-grained token on GitHub (Settings, Developer settings, Fine-grained tokens) that can reach only that repo, with Contents set to read and write. The token stays in this browser and is only ever sent to api.github.com.</p></details>
+    ${googleHelp()}
     <h2>Look</h2><div class="opts" role="group" aria-label="Look">${[['system', 'Same as device'], ['light', 'Light'], ['dark', 'Dark']].map(([k, label]) => `<button type="button" class="chip ${(s.theme || 'system') === k ? 'on' : ''}" data-do="theme" data-k="${k}" aria-pressed="${(s.theme || 'system') === k}">${label}</button>`).join('')}</div>
     <h2>Your data</h2><p class="sub">${plural(store.entities.length, 'item')} on this device.</p>
     <p class="btns"><button type="button" class="chip" data-do="exportjson">Save a copy</button><button type="button" class="chip" data-do="exportcsv">Save as a spreadsheet</button><label class="chip file">Add from a copy<input type="file" id="s-import" class="sr" accept=".json,application/json"></label></p>
@@ -113,6 +131,7 @@ Object.assign(actions, {
       : 'Clear everything on this device? You aren’t connected to GitHub, so this can’t be undone.')) return;
     sync.resetConnection();
     store.clearLocal();
+    setGoogle(null);
     if (connected) await sync.pull();
   },
 });

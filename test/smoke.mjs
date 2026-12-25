@@ -150,4 +150,27 @@ assert.ok(store.matchesFile('tasks.json', { ...doc, deleted: {} }));
 store.add({ title: 'One more' });
 assert.ok(!store.matchesFile('tasks.json', doc));
 
+// ---- deadlines: separate from the day it's planned for ----
+const due = (text) => { const { title, date, time, due: d } = parseLine(text, { today: T }); return [title, date, time, d]; };
+assert.deepEqual(due('essay due fri'), ['essay', undefined, undefined, '2026-07-03']);
+assert.deepEqual(due('essay mon due fri 5pm'), ['essay', '2026-07-06', undefined, '2026-07-03T17:00']);
+assert.deepEqual(due('essay mon 3pm by jul 10'), ['essay', '2026-07-06', '15:00', '2026-07-10']);
+assert.deepEqual(due('essay due tomorrow at 9:30'), ['essay', undefined, undefined, '2026-07-03T09:30']);
+assert.deepEqual(due('stand by the door'), ['stand by the door', undefined, undefined, undefined]);
+assert.deepEqual(due('call mon 3pm'), ['call', '2026-07-06', '15:00', undefined]);
+const essay = createEntity({ title: 'Essay', dueDate: '2026-07-06', extra: { deadline: '2026-07-10' } });
+const dueOn = (day, list = [essay]) => p.itemsOn(list, day, T).map((x) => Boolean(x.due));
+assert.deepEqual([dueOn('2026-07-06'), dueOn('2026-07-08'), dueOn('2026-07-10')], [[false], [], [true]]);
+assert.deepEqual(dueOn(T, [createEntity({ extra: { deadline: '2026-07-01' } })]), [true]); // missed, never planned
+assert.deepEqual(dueOn('2026-07-10', [createEntity({ dueDate: '2026-07-10', extra: { deadline: '2026-07-10' } })]), [false]); // once, not twice
+const report = spawnNext(createEntity({ dueDate: T, extra: { ...every('weekly'), deadline: '2026-07-04T17:00' } }), T);
+assert.deepEqual([report.dueDate, report.extra.deadline], ['2026-07-09', '2026-07-11T17:00']);
+
+// ---- a project exists as soon as it's added, and spells its own name ----
+const projects = [createEntity({ project: 'job search', createdAt: '2026-01-01' }), createEntity({ type: 'project', title: 'Job search' }), createEntity({ type: 'project', title: 'Garden' })];
+assert.deepEqual(p.projectNames(projects), ['Job search', 'Garden']);
+assert.equal(p.inProject(createEntity(), ''), false);
+assert.equal(u.shortDay('2027-01-08', '2026-12-25'), 'Jan 8');
+assert.equal(u.shortDay('2027-11-08', '2026-12-25'), 'Nov 8, 2027');
+
 console.log('All smoke tests passed.');

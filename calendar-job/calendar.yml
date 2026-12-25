@@ -1,0 +1,41 @@
+# Copies your Google Calendar into calendar.json every half hour, so the planner
+# can show it. Put this file in the PRIVATE data repo as
+# .github/workflows/calendar.yml, next to .github/calendar.mjs.
+name: Google Calendar
+
+on:
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch: # the "Run workflow" button
+  push:
+    paths: ['.github/calendar.mjs', '.github/workflows/calendar.yml']
+
+permissions:
+  contents: write
+
+concurrency: calendar
+
+jobs:
+  copy:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read the calendar
+        run: node .github/calendar.mjs
+        env:
+          CALENDAR_URLS: ${{ secrets.CALENDAR_URLS }}
+          CALENDAR_FILE: calendar.json # add the folder here if the planner uses one
+      - name: Save it if anything changed
+        run: |
+          git add -A
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -qm 'Update events from Google Calendar'
+          # The planner may have saved something meanwhile: go on top of it.
+          for try in 1 2 3; do
+            git pull -q --rebase && git push -q && exit 0
+            sleep 5
+          done
+          exit 1

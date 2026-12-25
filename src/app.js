@@ -1,16 +1,17 @@
-// The shell: which page is showing, the add box, search, clicks, keys and
-// drags, and keeping GitHub up to date.
+// The shell: which page is showing, search, clicks, keys and drags, and keeping
+// GitHub up to date.
 import { store } from './store.js';
 import { sync } from './github.js';
-import { esc, cap, clock, relDay, fullDay, todayKey, addDays, addMonths, weekend, nextMonday } from './utils.js';
-import { repeatLabel } from './models.js';
-import { parseLine } from './parse.js';
-import { dayOf, isItem, isOpen, itemsOn, lateItems, moveTo, projectNames, matchProject, inProject, slug } from './plan.js';
+import { onGoogle, findGoogle } from './google.js';
+import { esc, relDay, todayKey, addMonths, nextMonday } from './utils.js';
+import { dayOf, deadlineOf, isItem, isOpen, itemsOn, lateItems, moveTo, projectNames, inProject } from './plan.js';
 import {
   $, $$, actions, act, undo, openDialog, closeDialog, finishDialog, closeButton,
-  projectClass, projectHref, currentProjects, toggleFold,
+  route, projectClass, projectHref, currentProjects, toggleFold,
 } from './ui.js';
 import { openEditor, editorInput, editorLeaving, editorLost, setDayInEditor, moveChips } from './editor.js';
+import { openAdd, liftAdd, settleAdd, escapeAdd, dueWords } from './addbox.js';
+import { nameGiven, moveInto } from './projects.js';
 import { today, upcoming, month, byProject, project, calendar } from './views/plan.js';
 import { habits, addHabit } from './views/habits.js';
 import { notebook, pageList, pageOf, addToPage, saveText } from './views/notebook.js';
@@ -25,16 +26,12 @@ const MOVED = {
 };
 
 const main = $('#main');
-const add = $('#add');
-const line = $('#line');
 const dialog = $('#dialog');
 
 // ---- pages ----
 
 function here() {
-  const [page, ...rest] = (location.hash.replace(/^#\/?/, '') || 'today').split('/');
-  let arg = rest.join('/');
-  try { arg = decodeURIComponent(arg); } catch { /* leave a damaged address as it is */ }
+  const [page, arg] = route();
   return Object.hasOwn(PAGES, page) ? [page, arg] : ['today', ''];
 }
 
@@ -66,10 +63,11 @@ function remembering(redraw) {
 
 function draw() {
   const [page, arg] = here();
+  liftAdd();
   main.innerHTML = PAGES[page](arg);
+  settleAdd();
   $$('textarea', main).forEach(grow);
   drawSide(page, arg);
-  if (!add.classList.contains('open')) hint();
 }
 
 function drawSide(page, arg) {
@@ -77,10 +75,10 @@ function drawSide(page, arg) {
   $('#count').textContent = left || '';
   $('#books').innerHTML = `<h2><a href="#/notebook">Notebook</a></h2>${pageList().map(({ key, name }) => `<a href="#/notebook/${key}">${name}</a>`).join('')}`;
   const names = currentProjects();
-  $('#projs').innerHTML = names.length ? `<h2>Projects</h2>${names.map((name) => {
+  $('#projs').innerHTML = `<h2>Projects<button type="button" class="plus" data-do="newproject" aria-label="Add project" title="Add project">+</button></h2>${names.map((name) => {
     const open = store.all('task').filter((e) => isOpen(e) && inProject(e, name)).length;
     return `<a href="${esc(projectHref(name))}"><span class="pdot ${projectClass(name)}"></span><span class="pname">${esc(name)}</span><span class="n">${open || ''}</span></a>`;
-  }).join('')}` : '';
+  }).join('')}`;
   const place = { calendar: 'upcoming', tasks: 'upcoming', project: 'upcoming' }[page] || page;
   const exact = page === 'project' ? projectHref(arg) : `#/${page}/${arg}`;
   for (const a of $$('.side a')) {
@@ -113,97 +111,14 @@ store.subscribe((changes) => {
   if (sorting) sorter(); // the list shrinks as things are dealt with, and undo brings them back
 });
 
+onGoogle(() => remembering(draw));
+
 // Boxes grow with their text where the browser can't do it alone.
 function grow(el) {
   if (CSS.supports('field-sizing', 'content')) return;
   el.style.height = 'auto';
   el.style.height = `${el.scrollHeight + 2}px`;
 }
-
-// ---- the add box ----
-
-const skip = new Set();
-let picked = null;   // a day chosen by tapping: 'YYYY-MM-DD', '' for no date, or null
-let asEvent = false;
-
-function usualDay() {
-  const [page] = here();
-  if (page === 'calendar') return calendar.day;
-  return page === 'tasks' || page === 'project' ? '' : todayKey();
-}
-
-function read() {
-  const found = parseLine(line.value, { skip });
-  const names = projectNames(store.entities);
-  const [page, arg] = here();
-  let name = found.project ? matchProject(names, cap(found.project.replace(/-+/g, ' '))) : null;
-  if (!name && page === 'project' && !skip.has('project')) name = names.find((n) => slug(n) === arg) || null;
-  const repeatStart = found.repeat ? todayKey() : '';
-  return { ...found, project: name, day: found.date || (picked ?? usualDay()) || repeatStart || (found.time ? todayKey() : '') };
-}
-
-function hint() {
-  const found = read();
-  const got = [
-    found.date && ['date', fullDay(found.date)], found.time && ['time', clock(found.time)],
-    found.repeat && ['repeat', repeatLabel(found.repeat)], found.project && ['project', found.project], found.star && ['star', 'important'],
-  ].filter(Boolean);
-  const days = [['today', todayKey()], ['tomorrow', addDays(todayKey(), 1)], ['weekend', weekend()], ['no date', '']]
-    .filter(([, day], i, list) => list.findIndex((x) => x[1] === day) === i);
-  $('#hint').innerHTML = `${line.value ? '' : '<span class="eg">Try “call landlord mon 3pm #admin”</span>'}
-    ${got.map(([key, label]) => `<button type="button" class="chip got" data-skip="${key}" aria-label="Ignore ${esc(label)}">${esc(label)} ×</button>`).join('')}
-    ${found.date ? '' : days.map(([label, day]) => `<button type="button" class="chip ${found.day === day ? 'on' : ''}" data-pick="${day}" aria-pressed="${found.day === day}">${label}</button>`).join('')}
-    <button type="button" class="chip ${asEvent ? 'on' : ''}" data-event aria-pressed="${asEvent}">event</button>`;
-}
-
-function openAdd(day = null) {
-  picked = day;
-  add.classList.add('open');
-  line.focus({ preventScroll: true });
-  hint();
-}
-
-function shutAdd() {
-  add.classList.remove('open');
-}
-
-function clearAdd() {
-  line.value = '';
-  skip.clear();
-}
-
-add.addEventListener('submit', (ev) => {
-  ev.preventDefault();
-  const { title, day, time, repeat, project: name, star } = read();
-  if (!title) return line.focus({ preventScroll: true });
-  const type = asEvent ? 'event' : 'task';
-  const item = {
-    type, title: cap(title), project: name, priority: star && !asEvent ? 'high' : null, extra: repeat ? { recurrence: repeat } : {},
-  };
-  act(`Added to ${day ? relDay(day) : 'No date yet'}`, () => store.add({ ...item, ...moveTo({ type }, day || null, time || '') }));
-  clearAdd(); // stays open for the next one
-  line.focus({ preventScroll: true });
-  return hint();
-});
-$('#hint').addEventListener('pointerdown', (ev) => ev.preventDefault()); // keep the keyboard up
-$('#hint').addEventListener('click', (ev) => {
-  const chip = ev.target.closest('button');
-  if (!chip) return;
-  if (chip.dataset.skip) skip.add(chip.dataset.skip);
-  else if (chip.dataset.pick !== undefined) picked = chip.dataset.pick;
-  else asEvent = !asEvent;
-  hint();
-  line.focus({ preventScroll: true });
-});
-line.addEventListener('input', () => {
-  if (!line.value) skip.clear();
-  hint();
-});
-$('#plus').onclick = () => openAdd();
-document.addEventListener('pointerdown', (ev) => {
-  // Closing keeps whatever was typed, ready for next time.
-  if (add.classList.contains('open') && !ev.target.closest('#add, #plus, #toast, [data-do="add"]')) shutAdd();
-});
 
 // ---- search ----
 
@@ -218,16 +133,18 @@ function search(text) {
   const q = text.trim().toLowerCase();
   const names = projectNames(store.entities).map((n) => ({ label: n, note: 'project', to: projectHref(n), at: n }));
   const pages = pageList().map((p) => ({ label: p.name, note: 'page', to: `#/notebook/${p.key}`, at: p.name }));
-  const items = store.entities.map((e) => ({
+  const items = store.entities.filter((e) => e.type !== 'project').map((e) => ({
     id: e.id,
     label: e.type === 'journal' ? (e.notes || e.title).slice(0, 80) : e.title,
     note: e.type === 'task' ? (!isOpen(e) ? 'done' : dayOf(e) ? relDay(dayOf(e)) : 'no date') : WHERE[e.type] || '',
     at: [e.title, e.notes, e.project, e.extra?.url, e.extra?.author, ...Object.values(e.extra?.review || {}), ...(e.tags || [])].join(' '),
     open: isOpen(e),
   })).sort((a, b) => b.open - a.open);
-  const found = (q ? [...items, ...names, ...pages] : [...pages, ...names]).filter((x) => x.at.toLowerCase().includes(q)).slice(0, 12);
-  $('#found').innerHTML = found.map((x) => `<li class="row"><button type="button" class="ttl" data-do="goto" data-to="${esc(x.to || '')}" data-found="${esc(x.id || '')}">${esc(x.label)}</button><span class="aside">${esc(x.note)}</span></li>`).join('') || '<li class="note">Nothing matches.</li>';
+  const google = q ? findGoogle(q, todayKey()).map(({ e, day }) => ({ label: e.title, note: relDay(day), day, at: `${e.title} ${e.google.where}` })) : [];
+  const found = (q ? [...items, ...names, ...pages, ...google] : [...pages, ...names]).filter((x) => x.at.toLowerCase().includes(q)).slice(0, 12);
+  $('#found').innerHTML = found.map((x) => `<li class="row"><button type="button" class="ttl" data-do="goto" data-to="${esc(x.to || '')}" data-found="${esc(x.id || '')}" data-day="${x.day || ''}">${esc(x.label)}</button><span class="aside">${esc(x.note)}</span></li>`).join('') || '<li class="note">Nothing matches.</li>';
 }
+$('#plus').onclick = () => openAdd();
 $('#find').onclick = openSearch;
 $('#find2').onclick = openSearch;
 
@@ -249,8 +166,9 @@ function sorter() {
     return;
   }
   const chip = (label, day) => `<button type="button" class="chip" data-do="put" data-day="${day}">${label}</button>`;
-  openDialog(`<div class="dh"><h1>${list.length === 1 ? '1 thing' : `${list.length} things`} carried over</h1>${closeButton}</div><p class="sub">Decide once, then they stop following you around.</p>
-    ${list.map((e) => `<div class="sort" data-id="${esc(e.id)}">${esc(e.title)} <span class="cue">from ${relDay(dayOf(e))}</span><div class="opts">${chip('Today', todayKey())}${chip('Next week', nextMonday())}${chip('No date', '')}<button type="button" class="chip" data-do="drop">Drop</button></div></div>`).join('')}
+  const from = (e) => [`from ${relDay(dayOf(e))}`, deadlineOf(e) && `due ${dueWords(deadlineOf(e))}`].filter(Boolean).join(', ');
+  openDialog(`<div class="dh"><h1>${list.length} overdue</h1>${closeButton}</div><p class="sub">Cross off what’s done and pick a new day for the rest.</p>
+    ${list.map((e) => `<div class="sort" data-id="${esc(e.id)}"><button type="button" class="box" data-do="check" aria-label="Cross off ${esc(e.title)}"></button><div class="what">${esc(e.title)} <span class="cue">${esc(from(e))}</span></div><div class="opts">${chip('Today', todayKey())}${chip('Next week', nextMonday())}${chip('No date', '')}<button type="button" class="chip" data-do="drop">Drop</button></div></div>`).join('')}
     <p class="end"><button type="button" class="stampbtn" data-do="fresh">Start fresh: clear all the dates</button></p>`, { onClose: () => { sorting = false; } });
   sorting = true;
 }
@@ -292,7 +210,7 @@ Object.assign(actions, {
   },
   sort: sorter,
   close: closeDialog,
-  add: (el) => openAdd(el.dataset.day),
+  add: openAdd,
   fold(el) {
     toggleFold(el.dataset.k);
     actions.redraw();
@@ -320,7 +238,10 @@ Object.assign(actions, {
       return;
     }
     closeDialog();
-    location.hash = el.dataset.to;
+    if (el.dataset.day) {
+      actions.day(el);
+      location.hash = '#/calendar';
+    } else location.hash = el.dataset.to;
   },
 });
 
@@ -357,13 +278,13 @@ document.addEventListener('change', (ev) => {
   else editorInput(ev.target, { leaving: true });
 });
 
-const FORMS = { habit: addHabit, github: connect };
+const FORMS = { habit: addHabit, github: connect, name: nameGiven };
 document.addEventListener('submit', (ev) => {
   const { form } = ev.target.dataset;
   if (!form) return;
   ev.preventDefault();
   (FORMS[form] || addToPage)(ev.target);
-  if (form !== 'github') $('[data-first]', main)?.focus();
+  if (!['github', 'name'].includes(form)) $('[data-first]', main)?.focus();
 });
 
 // ---- keys ----
@@ -381,9 +302,8 @@ document.addEventListener('keydown', (ev) => {
   } else if (ev.key === 'Enter' && ev.target.dataset.col && ev.target.type !== 'checkbox') {
     ev.preventDefault();
     actions.addline($('[data-do=addline]', ev.target.closest('[data-list]')));
-  } else if (ev.key === 'Escape' && !dialog.open && add.classList.contains('open')) {
-    shutAdd();
-    line.blur();
+  } else if (ev.key === 'Escape' && !dialog.open && escapeAdd()) {
+    ev.preventDefault();
   } else if (typing || dialog.open || ev.altKey) {
     // leave the key to whatever has focus
   } else if (ev.metaKey || ev.ctrlKey) {
@@ -404,7 +324,7 @@ document.addEventListener('keydown', (ev) => {
   }
 });
 
-// ---- dragging a task to another day ----
+// ---- dragging a task to another day, project or heading ----
 
 let dragging = null;
 const clearDrop = (except) => $$('.drop').forEach((el) => el !== except && el.classList.remove('drop'));
@@ -417,18 +337,19 @@ document.addEventListener('dragstart', (ev) => {
   ev.dataTransfer.setData('text/plain', $('.ttl', el).textContent);
 });
 document.addEventListener('dragover', (ev) => {
-  const place = ev.target.closest?.('[data-drop]');
+  const place = ev.target.closest?.('[data-drop], [data-into]');
   clearDrop(place);
   if (!dragging || !place) return;
   ev.preventDefault();
   place.classList.add('drop');
 });
 document.addEventListener('drop', (ev) => {
-  const place = ev.target.closest?.('[data-drop]');
+  const place = ev.target.closest?.('[data-drop], [data-into]');
   const e = store.get(dragging);
   if (!e || !place) return;
   ev.preventDefault();
-  if (dayOf(e) !== place.dataset.drop) moveItem(e, place.dataset.drop);
+  if ('into' in place.dataset) moveInto(e, place.dataset.into, place.dataset.section);
+  else if (dayOf(e) !== place.dataset.drop) moveItem(e, place.dataset.drop);
 });
 document.addEventListener('dragend', () => {
   dragging = null;

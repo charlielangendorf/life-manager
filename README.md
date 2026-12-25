@@ -11,7 +11,8 @@ goes on GitHub Pages as it is.
 
 - **Today**: habits to tick, the day's tasks and events, and a journal box
 - **Tasks**: the next 7 days, a month calendar, or everything by project. Drag
-  something to another day, or use the calendar button next to it
+  something to another day, project or heading, or use the calendar button next to it
+- **Projects**: each has its own page, which can be split up with headings
 - **Habits**: five weeks of each habit. Any past day can be filled in, and a
   missed day never resets anything
 - **Notebook**: week in review, journal, goals with steps, reading, links, money
@@ -22,10 +23,12 @@ A few things that work everywhere:
 - **Add in one line.** `call landlord mon 3pm #admin !` becomes an important task
   on Monday at 3 pm in the Admin project. It also understands `tomorrow`,
   `weekend`, `next week`, `jan 5`, `in 3 days`, `every 2 weeks` and `every friday`.
-  Each part shows as a button; press it to have that part ignored
+  Each part shows as a button; press it to change it or have it ignored
+- **A task has a day and, if you like, a deadline.** `essay mon due fri 5pm` plans it for
+  Monday and still says when it has to be finished. It also shows up on the deadline
 - **Everything can be undone**, from the message at the bottom or with Cmd/Ctrl+Z
 - **Changes save as you type.** There are no Save buttons
-- **Overdue things are sorted once**: today, next week, no date or drop
+- **Overdue things are sorted once**: done, today, next week, no date or drop
 - **Keys:** `n` add, `/` search, `1`–`4` switch pages, `Esc` close
 
 It works offline and can be added to a phone's home screen.
@@ -64,6 +67,30 @@ token, and press **Connect**. Do this once on each device. The token is kept in 
 browser's storage. It is never committed, never shown again and only ever sent to
 `api.github.com`.
 
+### 5. Google Calendar (optional)
+
+Your Google events can appear next to your tasks, read-only. A small job in the
+**private** data repo copies them every half hour, so the app needs no Google sign-in.
+
+1. Copy [`calendar-job/calendar.mjs`](calendar-job/calendar.mjs) to `.github/calendar.mjs`
+   and [`calendar-job/calendar.yml`](calendar-job/calendar.yml) to
+   `.github/workflows/calendar.yml` in the data repo. Never put them in a public one:
+   the events are saved next to them.
+2. In Google Calendar on a computer: **Settings → your calendar → Integrate calendar →
+   Secret address in iCal format**. Copy it. Work and school accounts may not offer one.
+3. In the data repo: **Settings → Secrets and variables → Actions → New repository
+   secret**, named `CALENDAR_URLS`. Put several addresses on separate lines. Other
+   `https` iCal addresses, such as a course calendar, work too.
+4. **Actions → Google Calendar → Run workflow**, or wait for its next turn.
+
+It keeps titles, times and a short place name, from last month to a year ahead.
+Descriptions, guests and meeting links are left out, and so are invitations you turned
+down. If an address stops working, GitHub emails you and the last copy stays. To stop,
+delete the secret; the job then removes its file.
+
+The job uses GitHub's smallest runner for about a minute each time: roughly $3 of the
+$12 of private-repo use that GitHub Free included each month in December 2026.
+
 ## How sync works
 
 - Every change is saved in the browser at once, then sent to GitHub after a few
@@ -85,13 +112,15 @@ Everything is one flexible shape:
 ```js
 {
   id, type,          // task, event, habit, goal, journal, reading, bookmark,
-                     // finance, contact or trip
+                     // finance, contact, trip or project
   title, notes,
-  date, dueDate,     // events use date (dueDate is their last day), tasks use dueDate
+  date, dueDate,     // events use date (dueDate is their last day), tasks use
+                     // dueDate for the day they're planned for
   project, priority, // priority 'high' means important
   status, tags, linkedTo,
   createdAt, updatedAt,
-  extra: {}          // whatever else that kind needs: recurrence, subtasks, log, …
+  extra: {}          // whatever else that kind needs: recurrence, subtasks,
+                     // deadline, section (the heading it's under), log, …
 }
 ```
 
@@ -108,23 +137,28 @@ Run the tests, which need only Node and never touch the network:
 ```sh
 node test/smoke.mjs
 node test/sync.mjs
+node test/calendar.mjs
 ```
 
 ```
 index.html       the page itself
 css/app.css      all styling, light and dark
 src/
-  app.js         pages, the add box, search, clicks, keys, drags
+  app.js         pages, search, clicks, keys, drags
+  addbox.js      the add box
+  projects.js    adding and renaming projects and their headings
   ui.js          dialog, undo, rows
   editor.js      one editor for every kind of thing
   views/         what each page shows
   store.js       the data: saving, undoing, merging
   github.js      sync
+  google.js      events copied from Google Calendar
   plan.js        what's on a day, what's late, projects
   parse.js       reading the add line
   models.js      the shape above, and repeats
   habits.js, utils.js
 sw.js            keeps a copy so the app opens offline
+calendar-job/    the optional Google Calendar job, for the data repo
 test/            Node tests
 ```
 

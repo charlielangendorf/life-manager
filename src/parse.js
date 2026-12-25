@@ -1,11 +1,12 @@
-// Turns "call landlord mon 3pm #admin" into a title, day, time, project,
-// repeat and importance. `skip` holds the parts the person said to ignore.
+// Turns "call landlord mon 3pm #admin due fri" into a title, day, time, project,
+// deadline, repeat and importance. `skip` holds the parts the person said to ignore.
 import { addDays, nextMonday, pad, parseDay, dateKey, todayKey, weekend, toNumber } from './utils.js';
 
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const DAY = '(mon|tue|wed|thu|fri|sat|sun)(?:day|s|sday|nesday|r|rs|rsday|urday)?';
 const MONTH = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+const CLOCK = '\u0001'; // left where a time was, to see what it was next to
 const FREQ = { day: 'daily', week: 'weekly', month: 'monthly' };
 
 export function parseLine(raw, { today = todayKey(), skip = new Set() } = {}) {
@@ -20,7 +21,7 @@ export function parseLine(raw, { today = todayKey(), skip = new Set() } = {}) {
     const value = m && read(m);
     if (value === null || value === undefined) return;
     found[key] = value;
-    text = text.replace(m[0], ' ');
+    text = text.replace(m[0], key === 'time' ? ` ${CLOCK} ` : ' ');
   };
 
   const coming = (name) => {
@@ -60,21 +61,38 @@ export function parseLine(raw, { today = todayKey(), skip = new Set() } = {}) {
     return `${pad(h === 12 || h > 7 ? h : h + 12)}:00`;
   });
 
-  take('date', /\s(today|tonight)(?=\s)/i, () => today);
-  take('date', /\s(tomorrow|tmrw?)(?=\s)/i, () => addDays(today, 1));
-  take('date', /\s(?:this\s+)?weekend(?=\s)/i, () => weekend(today));
-  take('date', /\snext week(?=\s)/i, () => nextMonday(today));
-  take('date', /\sin (\d{1,2}) (day|week)s?(?=\s)/i, (m) => addDays(today, m[1] * (/w/i.test(m[2]) ? 7 : 1)));
-  take('date', new RegExp(`\\s(?:on\\s+)?(next\\s+)?${DAY}(?=\\s)`, 'i'), (m) => {
-    const day = coming(m[2]);
-    const sameWeek = parseDay(day).getDay() > parseDay(today).getDay();
-    return m[1] && sameWeek ? addDays(day, 7) : day;
-  });
-  take('date', new RegExp(`\\s(?:on\\s+)?${MONTH}\\.?\\s(\\d{1,2})(?:st|nd|rd|th)?(?=\\s)`, 'i'),
-    (m) => monthDay(MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()), Number(m[2])));
-  take('date', /\s(\d{1,2})\/(\d{1,2})(?=\s)/, (m) => (m[1] >= 1 && m[1] <= 12 ? monthDay(m[1] - 1, Number(m[2])) : null));
+  // Every way of saying a day, tried first after "due" or "by" for a deadline.
+  const spoken = [
+    ['(?:today|tonight)', () => today],
+    ['(?:tomorrow|tmrw?)', () => addDays(today, 1)],
+    ['(?:this\\s+)?weekend', () => weekend(today)],
+    ['next week', () => nextMonday(today)],
+    ['in (\\d{1,2}) (day|week)s?', (m) => addDays(today, m[1] * (/w/i.test(m[2]) ? 7 : 1))],
+    [`(next\\s+)?${DAY}`, (m) => {
+      const day = coming(m[2]);
+      const sameWeek = parseDay(day).getDay() > parseDay(today).getDay();
+      return m[1] && sameWeek ? addDays(day, 7) : day;
+    }],
+    [`${MONTH}\\.?\\s(\\d{1,2})(?:st|nd|rd|th)?`, (m) => monthDay(MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()), Number(m[2]))],
+    ['(\\d{1,2})/(\\d{1,2})', (m) => (m[1] >= 1 && m[1] <= 12 ? monthDay(m[1] - 1, Number(m[2])) : null)],
+  ];
+  let dueTime = false;
+  for (const [words, read] of spoken) {
+    take('due', new RegExp(`\\s(?:due|by|deadline)\\s+(?:on\\s+)?${words}(?:\\s+(?<clock>${CLOCK}))?(?=\\s)`, 'i'), (m) => {
+      const day = read(m);
+      if (day && m.groups.clock) dueTime = true;
+      return day;
+    });
+  }
+  for (const [words, read] of spoken) take('date', new RegExp(`\\s(?:on\\s+)?${words}(?=\\s)`, 'i'), read);
 
-  found.title = text.replace(/\s+/g, ' ').trim();
+  // "essay mon due fri 5pm": the time belongs to the deadline.
+  if (found.due && found.time && (dueTime || !found.date)) {
+    found.due += `T${found.time}`;
+    delete found.time;
+  }
+
+  found.title = text.replaceAll(CLOCK, ' ').replace(/\s+/g, ' ').trim();
   return found;
 }
 

@@ -20,6 +20,7 @@ const FILE_OF = {
   finance: 'finance.json',
   bookmark: 'bookmarks.json',
   trip: 'trips.json',
+  project: 'projects.json',
 };
 
 export const DATA_FILES = [...new Set(Object.values(FILE_OF)), 'misc.json'];

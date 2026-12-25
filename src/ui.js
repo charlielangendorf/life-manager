@@ -2,20 +2,30 @@
 // Clicks are handled in one place (app.js): an element with data-do="move"
 // runs actions.move, wherever it is.
 import { store } from './store.js';
-import { esc, cap, clock, relDay, shortDay, plural, timeOf, todayKey, addDays, safeUrl, hostOf } from './utils.js';
+import { esc, cap, clock, pad, relDay, shortDay, plural, timeOf, todayKey, addDays, safeUrl, hostOf } from './utils.js';
 import { repeatLabel } from './models.js';
-import { dayOf, whenOf, doneDay, isOpen, isPast, isStar, spanOf, projectNames, slug, inProject } from './plan.js';
+import { dayOf, whenOf, deadlineOf, doneDay, isOpen, isPast, isStar, spanOf, itemsOn, byTime, projectNames, slug, inProject } from './plan.js';
+import { googleOn, calendars } from './google.js';
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
 export const actions = {};
 
+// The page and whatever follows it in the address, as in #/project/admin.
+export function route() {
+  const [page, ...rest] = (location.hash.replace(/^#\/?/, '') || 'today').split('/');
+  let arg = rest.join('/');
+  try { arg = decodeURIComponent(arg); } catch { /* leave a damaged address as it is */ }
+  return [page, arg];
+}
+
 // ---- icons ----
 
 const svg = (size, body, width = 1.8) => `<svg width="${size}" height="${size}" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 export const ICON = {
   calendar: svg(18, '<rect x="3" y="4" width="16" height="15" rx="3"/><path d="M3 9h16M7.5 2v4M14.5 2v4"/>'),
+  flag: svg(13, '<path d="M5 20V3M5 4h12l-3 4.5 3 4.5H5"/>', 2.2),
   repeat: svg(18, '<path d="M4 11a7 7 0 0 1 12-5l2 2M18 4v4h-4M18 11a7 7 0 0 1-12 5l-2-2M4 18v-4h4"/>'),
   close: svg(18, '<path d="M5 5l12 12M17 5L5 17"/>', 2),
   chevron: '<svg width="9" height="14" viewBox="0 0 9 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2l5 5-5 5"/></svg>',
@@ -33,6 +43,7 @@ export function act(message, fn) {
   remember(step);
   const said = typeof message === 'function' ? message() : message;
   if (said) toast(said, step);
+  else hideToast(); // an older message would offer to undo the wrong thing
 }
 
 export function remember(step) {
@@ -111,11 +122,19 @@ export function projectClass(name) {
 
 export const projectHref = (name) => `#/project/${encodeURIComponent(slug(name))}`;
 
-// Projects worth listing: something open, or finished in the last month.
+// A project's own entry, if it has one, and the headings kept in it.
+export const entryOf = (name) => store.all('project').find((p) => slug(p.title) === slug(name));
+export const sectionsOf = (name) => (name && entryOf(name)?.extra?.sections) || [];
+export function ensureProject(name, { onlyNew = false } = {}) {
+  if (onlyNew && projectNames(store.entities).some((n) => slug(n) === slug(name))) return entryOf(name);
+  return entryOf(name) || store.add({ type: 'project', title: name });
+}
+
+// Projects worth listing: added by hand, something open, or finished in the last month.
 export function currentProjects() {
   const recent = addDays(todayKey(), -30);
   return projectNames(store.entities)
-    .filter((name) => store.entities.some((e) => inProject(e, name) && (doneDay(e) >= recent || (isOpen(e) && !isPast(e)))))
+    .filter((name) => entryOf(name) || store.entities.some((e) => inProject(e, name) && (doneDay(e) >= recent || (isOpen(e) && !isPast(e)))))
     .sort((a, b) => a.localeCompare(b));
 }
 
@@ -138,13 +157,23 @@ function whenText(e, { day, start = day }) {
   ].filter(Boolean).join(', '));
 }
 
+function deadline(e) {
+  const at = deadlineOf(e);
+  const day = at.slice(0, 10);
+  const today = todayKey();
+  const tight = day <= today || day < dayOf(e); // here already, or planned too late to make it
+  const time = timeOf(at) ? `, ${clock(timeOf(at))}` : '';
+  return `<span class="when ${tight ? 'late' : ''}">${ICON.flag}${day < today ? 'Was due' : 'Due'} ${esc(relDay(day) + time)}</span>`;
+}
+
 // One task or event. `day` is the day whose list it's in, so the date isn't
 // repeated there. A ghost is a coming repeat, which can't be crossed off yet.
-export function row(e, { day = '', start, ghost = false, tag = true } = {}) {
+export function row(e, { day = '', start, ghost = false, tag = true, due = false } = {}) {
   const open = isOpen(e);
   const event = e.type === 'event';
   const late = open && !event && dayOf(e) && dayOf(e) < todayKey() && !day;
-  const when = whenText(e, { day, start });
+  // Here for its deadline: say which day it's planned for instead.
+  const when = due ? (dayOf(e) && `Planned for ${relDay(dayOf(e))}`) : whenText(e, { day, start });
   const title = esc(e.title);
   const movable = open && !ghost;
   let box = `<button type="button" class="box ${isStar(e) ? 'star' : ''}" data-do="check" aria-pressed="${!open}" aria-label="Cross off ${title}${isStar(e) ? ', important' : ''}"></button>`;
@@ -155,6 +184,7 @@ export function row(e, { day = '', start, ghost = false, tag = true } = {}) {
       ? `<button type="button" class="when ${late ? 'late' : ''}" data-do="move" aria-label="Move ${title}, now ${esc(when)}">${esc(when)}</button>`
       : `<span class="when">${esc(when)}</span>`;
   }
+  if (open && deadlineOf(e)) under += deadline(e);
   return `<li class="row ${open ? '' : 'done'} ${ghost ? 'ghost' : ''}" data-do="open" data-id="${esc(e.id)}" ${movable ? 'draggable="true"' : ''}>
     ${box}<div class="what"><button type="button" class="ttl" data-do="open">${title}</button>${under}</div>
     ${movable ? `<button type="button" class="mv" data-do="move" aria-label="Move ${title} to another day" title="Move to another day">${ICON.calendar}</button>` : ''}
@@ -162,9 +192,46 @@ export function row(e, { day = '', start, ghost = false, tag = true } = {}) {
 }
 
 export const rows = (list, options = {}) => (list.length ? `<ul>${list.map((e) => row(e, options)).join('')}</ul>` : '');
-export const dayRows = (list) => (list.length ? `<ul>${list.map((p) => row(p.e, p)).join('')}</ul>` : '');
 
-export const addRow = (day) => `<button type="button" class="addr" data-do="add" data-day="${day}"><b aria-hidden="true">+</b>Add task</button>`;
+// An event from Google Calendar. It can't be changed here, so tapping it opens
+// that day over there.
+const googleTitle = (e, day, cls = '') => (e.google.cal.google
+  ? `<a class="${cls}" href="https://calendar.google.com/calendar/r/day/${day.replace(/-0?/g, '/')}" target="_blank" rel="noopener" aria-label="${esc(e.title)}, open in Google Calendar">${esc(e.title)}</a>`
+  : `<span class="${cls}">${esc(e.title)}</span>`);
+
+function googleRow(e, { day, start }) {
+  const { end, where, cal } = e.google;
+  const last = e.dueDate || start;
+  let when = 'All day';
+  if (!e.dueDate) when = clock(timeOf(e.date)) + (end > e.date ? ` to ${clock(timeOf(end))}` : '');
+  else if (day === start) when = `${clock(timeOf(e.date))}, until ${relDay(last)}`;
+  else if (day === last && timeOf(end) !== '00:00') when = `Until ${clock(timeOf(end))}`;
+  const now = new Date();
+  const over = end <= `${todayKey()}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  return `<li class="row gcal ${over ? 'ghost' : ''}"><span class="dot">${ICON.calendar}</span><div class="what">${googleTitle(e, day, 'ttl')}<span class="when">${esc([when, where].filter(Boolean).join(', '))}</span></div>
+    ${calendars().length > 1 ? `<span class="aside">${esc(cal.name)}</span>` : ''}</li>`;
+}
+
+// Everything on one day: the planner's own items and Google's events together.
+export const onDay = (day) => [...itemsOn(store.entities, day), ...googleOn(day)].sort(byTime);
+const finished = (p) => !p.e.google && !isOpen(p.e);
+// Whole-day ones, like a holiday, share one quiet line instead of a row each.
+// What's crossed off is left to doneFold.
+export const dayRows = (day) => {
+  const list = onDay(day).filter((p) => !finished(p));
+  const whole = list.filter((p) => p.e.google && !timeOf(p.e.date));
+  const rest = list.filter((p) => !whole.includes(p));
+  return (whole.length ? `<p class="whole">All day: ${whole.map((p) => googleTitle(p.e, day)).join(', ')}</p>` : '')
+    + (rest.length ? `<ul>${rest.map((p) => (p.e.google ? googleRow(p.e, p) : row(p.e, p))).join('')}</ul>` : '');
+};
+
+// A place the add box can open in. `at` names it; the rest is what a task
+// added there gets.
+const addData = ({ at, day = '', project = '', section = '' }) => `data-do="add" data-at="${esc(at)}" data-day="${day}" data-project="${esc(project)}" data-section="${esc(section)}"`;
+export const addRow = (where) => `<div class="spot" data-spot="${esc(where.at)}"><button type="button" class="addr" ${addData(where)}><b aria-hidden="true">+</b>Add task</button></div>`;
+// The same behind a small + on a heading, with the box opening further down.
+export const addPlus = (where, label) => `<button type="button" class="icon plus" ${addData(where)} aria-label="${esc(label)}">+</button>`;
+export const addSpot = (at) => `<div class="spot" data-spot="${esc(at)}"></div>`;
 
 // Anything from the notebook: tap to open it. `under` is plain text, `side`
 // is ready-made markup.
@@ -189,5 +256,9 @@ export function fold(key, label, count, html) {
   const open = unfolded.has(key);
   return `<button type="button" class="fold" data-do="fold" data-k="${key}" aria-expanded="${open}">${ICON.chevron}${label}<span>${count}</span></button>${open ? html : ''}`;
 }
+
+// Finished things take one short line until they're asked for.
+export const doneFold = (list, options) => fold('done', 'Crossed off', list.length, `<div class="tight">${rows(list, options)}</div>`);
+export const doneOn = (day) => doneFold(onDay(day).filter(finished).map((p) => p.e), { day });
 
 export const toggleFold = (key) => (unfolded.delete(key) || unfolded.add(key));

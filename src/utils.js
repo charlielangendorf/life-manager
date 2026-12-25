@@ -62,7 +62,9 @@ export const fmt = (key, options) => parseDay(key).toLocaleDateString('en-US', o
 export const fullDay = (key) => fmt(key, { weekday: 'short', month: 'short', day: 'numeric' });
 
 export function shortDay(key, today = todayKey()) {
-  const year = key.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' };
+  // Jan 8 is clear enough in December; the year only matters further away.
+  const near = key.slice(0, 4) === today.slice(0, 4) || Math.abs(daysBetween(today, key)) < 180;
+  const year = near ? {} : { year: 'numeric' };
   return fmt(key, { month: 'short', day: 'numeric', ...year });
 }
 

@@ -6,11 +6,13 @@
 // A repo still holding a single old data.json is read once, merged and pushed
 // again as separate files. The old file is left where it is.
 import { store, loadSettings, DATA_FILES, LEGACY_FILE } from './store.js';
+import { CALENDAR_FILE, setGoogle } from './google.js';
 import { debounce } from './utils.js';
 
 const API = 'https://api.github.com';
 const PUSH_DELAY = 5000;    // wait for a pause in typing before committing
 const RETRY_DELAY = 30000;
+const CALENDAR_AGE = 10 * 60000; // the job only runs every half hour
 const KEEPALIVE_MAX = 60000; // browsers refuse larger requests from a closing page
 
 function encodeBase64(str) {
@@ -36,6 +38,7 @@ class GitHubSync {
     this.pushing = null; // the running push, if any
     this.pulling = null; // the running pull, if any
     this.lastPullAt = 0;
+    this.calendarAt = 0;
     this.retryTimer = null;
     this.pushSoon = debounce(() => this.push(), PUSH_DELAY);
 
@@ -100,6 +103,7 @@ class GitHubSync {
     this.shas = {};
     this.waiting = {};
     this.lastPullAt = 0;
+    this.calendarAt = 0;
     this.setStatus(this.configured() ? 'syncing' : 'local');
   }
 
@@ -195,8 +199,20 @@ class GitHubSync {
       }
     }
     this.lastPullAt = Date.now();
+    this.pullCalendar();
     if (!this.dirty) this.setStatus('saved');
     return true;
+  }
+
+  // Google's events are an extra: if they can't be fetched the last copy stays,
+  // and the planner's own sync carries on as if nothing happened.
+  async pullCalendar() {
+    if (Date.now() - this.calendarAt < CALENDAR_AGE) return;
+    this.calendarAt = Date.now();
+    const { status, doc } = await this.fetchFile(CALENDAR_FILE);
+    if (status === 200 && Array.isArray(doc?.events) && Array.isArray(doc.calendars)) setGoogle(doc);
+    else if (status === 404) setGoogle(null);
+    else this.calendarAt = 0;
   }
 
   // No data files yet: the repo is new, wrong, or still has the old data.json.

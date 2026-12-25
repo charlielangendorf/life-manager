@@ -4,14 +4,20 @@
 import { store, undoStep } from './store.js';
 import { createEntity, repeatLabel } from './models.js';
 import { esc, uid, todayKey, timeOf, addDays, weekend, nextMonday, startOfWeek, fmt, toNumber } from './utils.js';
-import { dayOf, whenOf, moveTo, projectNames, matchProject } from './plan.js';
-import { $, $$, ICON, actions, act, remember, openDialog, closeDialog, closeButton } from './ui.js';
+import { dayOf, whenOf, deadlineOf, moveTo, projectNames, matchProject, slug } from './plan.js';
+import { $, $$, ICON, actions, act, remember, openDialog, closeDialog, closeButton, sectionsOf } from './ui.js';
 
 // ---- ways to read and write a value ----
 
 const own = (key, empty = '') => ({ get: (e) => e[key] ?? '', set: (e, v) => ({ [key]: v || empty }) });
 const extra = (key) => ({ get: (e) => e.extra?.[key] ?? '', set: (e, v) => ({ extra: { ...e.extra, [key]: v } }) });
 const dayIn = (key) => ({ get: (e) => (e[key] || '').slice(0, 10), set: (e, v) => ({ [key]: v || null }) });
+
+// Set one of the extras, or take it away when there's nothing to keep.
+const withExtra = (e, key, v) => {
+  const { [key]: old, ...rest } = e.extra || {};
+  return { extra: v ? { ...rest, [key]: v } : rest };
+};
 
 const TITLE = { id: 'title', type: 'title', ...own('title') };
 const NOTES = { id: 'notes', type: 'area', label: 'Notes', ...own('notes') };
@@ -21,7 +27,21 @@ const PROJECT = {
   label: 'Project',
   type: 'project', // read when leaving the box, so half-typed names never become projects
   get: (e) => e.project || '',
-  set: (e, v) => ({ project: matchProject(projectNames(store.entities.filter((x) => x.id !== e.id)), v.replace(/^#/, '')) }),
+  set(e, v) {
+    const project = matchProject(projectNames(store.entities.filter((x) => x.id !== e.id)), v.replace(/^#/, ''));
+    const { section, ...rest } = e.extra || {}; // headings belong to one project
+    return { project, ...(section && slug(project) !== slug(e.project) && { extra: rest }) };
+  },
+};
+
+const SECTION = {
+  id: 'section',
+  label: 'Heading',
+  type: 'select',
+  when: (e) => sectionsOf(e.project).length > 0,
+  options: (e) => [['', 'None'], ...sectionsOf(e.project).map((s) => [s.id, s.title])],
+  get: (e) => (sectionsOf(e.project).some((s) => s.id === e.extra?.section) ? e.extra.section : ''),
+  set: (e, v) => withExtra(e, 'section', v),
 };
 
 const goalOf = (e) => (e.linkedTo || []).find((id) => store.get(id)?.type === 'goal') || '';
@@ -76,7 +96,25 @@ const KIND = {
 
 const WHEN = [
   { id: 'date', label: 'Date', type: 'date', get: dayOf, set: (e, v) => moveTo(e, v || null) },
-  { id: 'time', label: 'Time', type: 'time', get: (e) => timeOf(whenOf(e)), set: (e, v) => (v || dayOf(e) ? moveTo(e, dayOf(e) || todayKey(), v) : {}) },
+  { id: 'time', label: 'Time', type: 'time', joined: true, get: (e) => timeOf(whenOf(e)), set: (e, v) => (v || dayOf(e) ? moveTo(e, dayOf(e) || todayKey(), v) : {}) },
+];
+
+const DEADLINE = [
+  {
+    id: 'deadline',
+    label: 'Deadline',
+    type: 'date',
+    get: (e) => deadlineOf(e).slice(0, 10),
+    set: (e, v) => withExtra(e, 'deadline', v && v + deadlineOf(e).slice(10)),
+  },
+  {
+    id: 'by',
+    label: 'Deadline time',
+    type: 'time',
+    joined: true,
+    get: (e) => timeOf(deadlineOf(e)),
+    set: (e, v) => (v || deadlineOf(e) ? withExtra(e, 'deadline', (deadlineOf(e).slice(0, 10) || dayOf(e) || todayKey()) + (v && `T${v}`)) : {}),
+  },
 ];
 
 const list = (key, label, add, cols) => ({
@@ -99,12 +137,12 @@ const review = (key, label) => ({
 // ---- the fields of each kind ----
 
 const FIELDS = {
-  task: () => [TITLE, { type: 'moves' }, KIND, ...WHEN, PROJECT, REPEAT,
+  task: () => [TITLE, { type: 'moves' }, ...WHEN, ...DEADLINE, PROJECT, SECTION, REPEAT,
     { id: 'star', label: 'Important', type: 'checkbox', get: (e) => e.priority === 'high', set: (e, v) => ({ priority: v ? 'high' : null }) },
-    GOAL, steps('subtasks', 'Steps', 'Add a step'), NOTES],
-  event: () => [TITLE, { type: 'moves' }, KIND, ...WHEN,
+    GOAL, steps('subtasks', 'Steps', 'Add a step'), NOTES, KIND],
+  event: () => [TITLE, { type: 'moves' }, ...WHEN,
     { id: 'end', label: 'Last day', type: 'date', get: (e) => (e.dueDate || '').slice(0, 10), set: (e, v) => ({ dueDate: v && dayOf(e) && v > dayOf(e) ? v : null }) },
-    PROJECT, REPEAT, NOTES],
+    PROJECT, SECTION, REPEAT, NOTES, KIND],
   habit: () => [TITLE,
     { id: 'cue', label: 'When', type: 'text', hint: 'after breakfast', ...extra('cue') },
     {
@@ -162,13 +200,14 @@ const NAMES = {
 };
 
 const kindOf = (e) => (e.type === 'finance' ? e.extra?.kind : e.type);
-const fieldsOf = (e) => (FIELDS[kindOf(e)] || (() => [TITLE, NOTES]))(e).filter((f) => !f.when || f.when());
+const fieldsOf = (e) => (FIELDS[kindOf(e)] || (() => [TITLE, NOTES]))(e).filter((f) => !f.when || f.when(e));
 
 // ---- drawing ----
 
 export function moveChips(e) {
   const today = todayKey();
-  const choices = [['Today', today], ['Tomorrow', addDays(today, 1)], ['Weekend', weekend(today)], ['Next week', nextMonday(today)], ['No date', '']];
+  const choices = [['Today', today], ['Tomorrow', addDays(today, 1)], ['Weekend', weekend(today)], ['Next week', nextMonday(today)], ['No date', '']]
+    .filter(([, day], i, all) => all.findIndex((x) => x[1] === day) === i); // tomorrow can be the weekend
   return `<div class="opts">${choices.map(([label, day]) => `<button type="button" class="chip ${dayOf(e) === day ? 'on' : ''}" data-do="setday" data-day="${day}">${label}</button>`).join('')}</div>`;
 }
 
@@ -189,7 +228,10 @@ function fieldHtml(f, e) {
   if (f.type === 'list') return `<fieldset class="stack" data-list="${f.id}"><legend>${f.label}</legend><div class="lines">${value.map((x) => lineRow(f, x)).join('')}</div><button type="button" class="lnk" data-do="addline">${f.add}</button></fieldset>`;
   let input = `<input id="${id}" data-field="${f.id}" ${f.type === 'number' ? 'inputmode="decimal"' : ''} type="${['date', 'time', 'checkbox'].includes(f.type) ? f.type : 'text'}" placeholder="${esc(f.hint || '')}" ${f.type === 'project' ? 'list="projects"' : ''} ${f.type === 'checkbox' ? (value ? 'checked' : '') : `value="${esc(value)}"`}>`;
   if (f.type === 'select') input = `<select id="${id}" data-field="${f.id}">${f.options(e).map(([v, label]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select>`;
-  return `<div class="fld"><label for="${id}">${f.label}</label>${input}</div>`;
+  // A time sits on the same line as its date.
+  if (f.joined) return `<input id="${id}" data-field="${f.id}" type="time" aria-label="${f.label}" value="${esc(value)}">`;
+  const next = fieldsOf(e)[fieldsOf(e).indexOf(f) + 1];
+  return `<div class="fld ${next?.joined ? 'two' : ''}"><label for="${id}">${f.label}</label>${input}${next?.joined ? fieldHtml(next, e) : ''}</div>`;
 }
 
 // ---- an open editor ----
@@ -218,7 +260,7 @@ function start(state, e) {
   touched.clear();
 }
 
-const body = (e) => `${fieldsOf(e).map((f) => fieldHtml(f, e)).join('')}<p class="end"><button type="button" class="lnk late" data-do="delete">Delete</button></p>`;
+const body = (e) => `${fieldsOf(e).filter((f) => !f.joined).map((f) => fieldHtml(f, e)).join('')}<p class="end"><button type="button" class="lnk late" data-do="delete">Delete</button></p>`;
 
 function finish() {
   if (!now) return;
@@ -312,8 +354,10 @@ export function editorInput(el, { leaving = false } = {}) {
   if (!f) return;
   touched.add(f.id);
   if (f.type === 'project' && !leaving) return;
+  const heads = SECTION.when(e);
   save(f);
-  if (f.redraw) {
+  // Moving to or from a project with headings changes which boxes there are.
+  if (f.redraw || (f.type === 'project' && (heads || SECTION.when(current())))) {
     $('#editor').innerHTML = body(current());
     $(`#e-${f.id}`)?.focus();
   } else if (f.type !== 'list' && f.type !== 'title' && f.type !== 'area') {

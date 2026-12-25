@@ -113,5 +113,31 @@ assert.equal(await sync.pull(), false);
 assert.equal(sync.status, 'error');
 assert.equal(files.get('goals.json').text, '{oops');
 
+// ---- Google's events are shown, but never written or allowed to get in the way ----
+files.delete('goals.json');
+const { googleOn, calendars } = await import('../src/google.js');
+const events = [{ title: 'Dentist', start: '2026-12-28T20:00Z', end: '2026-12-28T21:00Z' }];
+files.set('calendar.json', { sha: 'cal', text: JSON.stringify({ version: 1, calendars: [{ name: 'Personal', google: true }], events }) });
+commits.length = 0;
+sync.calendarAt = 0;
+await sync.pull();
+await wait();
+assert.equal(googleOn('2026-12-28')[0].e.title, 'Dentist');
+assert.equal(store.all().some((e) => e.title === 'Dentist'), false);
+sync.markAllDirty('Everything');
+await sync.flush();
+assert.equal(commits.some((c) => c.startsWith('calendar.json')), false);
+files.set('calendar.json', { sha: 'bad', text: '{oops' });
+sync.calendarAt = 0;
+assert.equal(await sync.pull(), true);
+await wait();
+assert.equal(sync.status, 'saved');
+assert.equal(googleOn('2026-12-28').length, 1); // the last good copy stays
+files.delete('calendar.json');
+sync.calendarAt = 0;
+await sync.pull();
+await wait();
+assert.equal(calendars(), null);
+
 console.log('All sync tests passed.');
 process.exit(0); // leave any waiting timers behind

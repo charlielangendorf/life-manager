@@ -44,8 +44,10 @@ try {
   </div>
 </div>
 <form id="add" autocomplete="off">
-  <div class="addrow"><label class="sr" for="line">Add a task</label><input id="line" placeholder="Add a task" enterkeyhint="done"><button class="stampbtn">Add</button></div>
-  <div class="hint" id="hint"></div>
+  <label class="sr" for="line">Add a task</label><input id="line" placeholder="Try “call landlord mon 3pm”" enterkeyhint="done">
+  <div id="picks"></div>
+  <div class="addend"><button type="button" class="lnk">Cancel</button><button class="stampbtn">Add</button></div>
+  <div id="choices" hidden></div>
 </form>
 <dialog id="dialog" tabindex="-1"><div id="dialog-body"></div></dialog>
 <div id="toast" role="status"><span></span><button type="button">Undo</button></div>
