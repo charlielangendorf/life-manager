@@ -6,7 +6,7 @@ const u = await import('../src/utils.js');
 const { createEntity, nextOccurrence, spawnNext, repeatLabel } = await import('../src/models.js');
 const p = await import('../src/plan.js');
 const { parseLine, parseBill } = await import('../src/parse.js');
-const { progress, toggleLog } = await import('../src/habits.js');
+const { progress, setMark, nextMark, markOf, yearRows, startOf } = await import('../src/habits.js');
 const { store } = await import('../src/store.js');
 
 const T = '2026-07-02'; // a Thursday
@@ -99,8 +99,17 @@ assert.deepEqual(parseBill('Phone $35.50 due 21st'), { title: 'Phone', amount: 3
 const log = Object.fromEntries(['2026-06-28', '2026-06-30', '2026-07-01', '2026-06-25'].map((d) => [d, { done: true }]));
 assert.equal(progress({ extra: { log } }, T), '3 of 7');
 assert.equal(progress({ extra: { log, frequency: 'weekly', weeklyTarget: 3 } }, T), '3 of 3 this week');
-assert.equal(toggleLog(toggleLog({}, T), T)[T], undefined);
-assert.deepEqual(toggleLog({ [T]: { done: true, note: 'windy' } }, T)[T], { done: false, note: 'windy' });
+assert.deepEqual(['', 'done', 'partly'].map(nextMark), ['done', 'partly', '']);
+assert.deepEqual(setMark({}, T, 'partly')[T], { done: true, partly: true, note: '' });
+assert.equal(setMark(setMark({}, T, 'done'), T, '')[T], undefined);
+assert.deepEqual(setMark({ [T]: { done: true, note: 'windy' } }, T, '')[T], { done: false, note: 'windy' });
+assert.equal(markOf({ extra: { log: setMark({}, T, 'partly') } }, T), 'partly');
+assert.equal(markOf({ extra: { log: { [T]: { done: true, note: '' } } } }, T), 'done'); // ticked before there was a partly
+assert.equal(progress({ extra: { log: setMark(log, T, 'partly') } }, T), '4 of 7');      // partly counts too
+const year = yearRows(T);
+assert.equal(year.flatMap((r) => r.days).length, 365);
+assert.deepEqual([year.length, year[0].days[0], year.at(-1).days.at(-1)], [13, '2025-07-03', T]);
+assert.equal(startOf({ createdAt: '2026-06-20T15:00:00.000Z', extra: { log: { '2026-06-11': { done: true, note: '' } } } }), '2026-06-11');
 
 // ---- saving, undoing ----
 const heard = [];

@@ -2,7 +2,7 @@
 import { store } from '../store.js';
 import { esc, cap, todayKey, addDays, fmt, fullDay } from '../utils.js';
 import { lateItems, undated, doneSince, dayOf, isOpen, inProject, slug } from '../plan.js';
-import { isDayDone, progress } from '../habits.js';
+import { markOf, pressed, progress } from '../habits.js';
 import {
   rows, dayRows, doneOn, doneFold, addRow, addPlus, addSpot, fold, projectClass, projectHref, currentProjects,
 } from '../ui.js';
@@ -16,8 +16,8 @@ function habitsPanel(today) {
   return `<section class="hab" aria-label="Habits">
     <h2><a href="#/habits">Habits</a></h2>${past.map((d) => `<small aria-hidden="true">${fmt(d, { weekday: 'narrow' })}</small>`).join('')}<small aria-hidden="true">Today</small>
     ${habits.map((h) => `<div class="hn"><b>${esc(h.title)}</b><span>${h.extra?.cue ? `${esc(cap(h.extra.cue))}, ` : ''}${progress(h, today)}</span></div>
-      ${past.map((d) => `<i class="${isDayDone(h, d) ? 'y' : ''}"></i>`).join('')}
-      <button type="button" class="tick" data-do="habit" data-id="${esc(h.id)}" data-day="${today}" aria-pressed="${isDayDone(h, today)}" aria-label="${esc(h.title)}, done today"></button>`).join('')}
+      ${past.map((d) => `<i class="${markOf(h, d)}"></i>`).join('')}
+      <button type="button" class="tick" data-do="habit" data-id="${esc(h.id)}" data-day="${today}" aria-pressed="${pressed(h, today)}" aria-label="${esc(h.title)}, done today"></button>`).join('')}
   </section>`;
 }
 

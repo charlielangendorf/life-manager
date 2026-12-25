@@ -17,7 +17,8 @@ goes on GitHub Pages as it is.
 - **Projects**: each has its own page, made of blocks: headings with tasks, notepads,
   checklists, links and dates. **Edit** lets you add, drag, rename and remove them, or
   copy another project's layout. The rest of the time there's nothing in the way
-- **Habits**: five weeks of each habit. Any past day can be filled in, and a
+- **Habits**: five weeks of each habit, or a whole year as dots: green for done, yellow
+  for partly, grey for not done. Any past day can be filled in, and a
   missed day never resets anything
 - **Notebook**: week in review, journal, goals with steps, reading, links, money
   (bills, what you have, budget), people and trips. Pages you don't use stay hidden

@@ -23,6 +23,9 @@
   --add-ink: #2a374a;
   --hab: light-dark(#36475f, #33435a);
   --thread: #e6ddd5;
+  --good: light-dark(#64856a, #8fb096);
+  --fair: light-dark(#c9a852, #d6bd7a);
+  --none: light-dark(#ccd3db, #414d5d);
   --patch: light-dark(#dac5bc, #74564d);
   --patch-ink: light-dark(#3b2722, #fbf0eb);
   --patch-thread: light-dark(#8f6a5d, #c5a498);
@@ -126,7 +129,8 @@ main { width: 100%; max-width: 800px; margin-inline: auto; padding: 44px 40px 60
 .hab .hn b { display: block; }
 .hab .hn span { font-size: var(--small); }
 .hab i { justify-self: center; width: 15px; height: 15px; border-radius: 50%; border: 1.6px solid color-mix(in srgb, var(--thread) 55%, transparent); }
-.hab i.y { background: var(--thread); border-color: var(--thread); }
+.hab i.done { background: var(--thread); border-color: var(--thread); }
+.hab i.partly { background: linear-gradient(transparent 50%, var(--thread) 50%); border-color: var(--thread); }
 .hab :focus-visible { outline-color: #fff; }
 .tick { width: 46px; height: 46px; justify-self: center; display: grid; place-items: center; }
 .tick::before { content: ''; grid-area: 1/1; width: 36px; height: 36px; border-radius: 50%; border: 2.4px solid var(--thread); }
@@ -134,6 +138,7 @@ main { width: 100%; max-width: 800px; margin-inline: auto; padding: 44px 40px 60
 .tick:hover::before { background: color-mix(in srgb, var(--thread) 16%, transparent); }
 .tick[aria-pressed=true]::before { border: 0; background: radial-gradient(circle, #d3a493 0 12px, #96604f 12.6px 14px, #c08d7b 14.6px); }
 .tick[aria-pressed=true]::after { opacity: 1; }
+.tick[aria-pressed=mixed]::before { background: linear-gradient(transparent 50%, #c08d7b 50%); }
 
 .hcard { display: grid; grid-template-columns: minmax(0, 1fr) 336px; gap: 8px 28px; padding: 26px 0; border-bottom: 1px solid var(--line); }
 .hcard h2 { margin: 0; overflow-wrap: anywhere; }
@@ -143,8 +148,32 @@ main { width: 100%; max-width: 800px; margin-inline: auto; padding: 44px 40px 60
 .hgrid button span { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; }
 .hgrid button:hover span { background: var(--field); }
 .hgrid button[aria-pressed=true] span { background: var(--acc); color: var(--bg); font-weight: 600; }
+.hgrid button[aria-pressed=mixed] span { background: color-mix(in srgb, var(--acc) 34%, var(--bg)); color: var(--ink); font-weight: 600; }
 .hgrid .t span { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--acc); }
 .hgrid em { opacity: .5; font-style: normal; height: 44px; display: grid; place-items: center; }
+
+/* A year of days: a row for each month, a dot for each day. */
+.htop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 20px; }
+.htop .seg { margin: 0; }
+.ycard { padding: 24px 0 20px; border-bottom: 1px solid var(--line); }
+.ycard h2 { margin: 0; overflow-wrap: anywhere; }
+.year { display: grid; grid-template-columns: 38px repeat(31, minmax(0, 1fr)); align-items: center; margin-top: 10px; }
+.year small { grid-column: 1; font-size: var(--small); color: var(--dim); }
+.year button { aspect-ratio: 1; display: grid; place-items: center; }
+.year button::before { content: ''; width: 72%; aspect-ratio: 1; border-radius: 50%; background: var(--none); }
+.year .early::before { background: none; box-shadow: inset 0 0 0 1px var(--none); }
+.year .partly::before { background: var(--fair); }
+.year .done::before { background: var(--good); }
+.year .t::before { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--ink); }
+.year button:hover::before { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--dim); }
+.year button:focus-visible { outline-offset: 0; border-radius: 50%; }
+.mark, .key .mark { flex: none; width: 13px; height: 13px; border-radius: 50%; margin-inline-end: 8px; background: var(--none); }
+.key .mark { margin: 0; }
+:is(.mark, .key .mark).done { background: var(--good); }
+:is(.mark, .key .mark).partly { background: var(--fair); }
+.dh .turn { display: flex; align-items: center; }
+.dh .turn .icon { margin: 0; font-size: 28px; }
+.dh .turn .icon:first-child { margin-inline-start: -14px; }
 
 /* ---- journal: a leather patch ---- */
 
@@ -436,11 +465,14 @@ dialog h1 { margin: 6px 0; font: 700 26px/1.2 var(--body); }
   .hab { padding: 20px 12px 16px 20px; margin: 16px 0 24px; grid-template-columns: minmax(0, 1fr) repeat(6, 18px) 48px; }
   .hab i { width: 13px; height: 13px; }
   .hcard { grid-template-columns: minmax(0, 1fr); }
+  .year { grid-template-columns: 30px repeat(31, minmax(0, 1fr)); row-gap: 7px; }
+  .year button::before { width: 82%; }
+  .year .t::before { box-shadow: 0 0 0 1px var(--bg), 0 0 0 2.5px var(--ink); }
   .goal { padding-inline: 16px; }
   .jot { padding-inline: 22px; }
   .when, .pj { pointer-events: none; } /* small targets: the whole row opens instead */
   .mhead > span { order: 1; margin-inline-start: auto; }
-  .ptop h1 { width: 100%; }
+  :is(.ptop, .htop) h1 { width: 100%; } /* the search button is in that corner */
   .updown { display: grid; }
   .tools .grip { display: none; }
   .tools { margin-inline-end: -13px; }
