@@ -6,7 +6,7 @@ import { loadSettings, saveSettings } from '../store.js';
 import { esc, todayKey, addDays, addMonths, startOfWeek, parseDay, fmt, fullDay, clock, plural, timeOf } from '../utils.js';
 import { whenOf } from '../plan.js';
 import {
-  $, ICON, wide, route, actions, onDay, dayRows, doneOn, addRow, finished, projectClass, googleTime, googleLink, openDialog, closeButton,
+  $, ICON, wide, route, actions, onDay, dayRows, doneOn, addPlus, addSpot, finished, projectClass, googleTime, googleLink, openDialog, closeButton,
 } from '../ui.js';
 
 const FITS = 4; // lines in one day of the month
@@ -38,6 +38,7 @@ const startTime = (p) => (p.start === p.day && !p.due ? timeOf(whenOf(p.e)) : ''
 const short = (time) => (time ? clock(time).replace(/ ([ap])m$/, '$1') : '');
 
 const dayButton = (day, label, count) => `<button type="button" class="num" data-do="day" data-day="${day}" aria-pressed="${day === calendar.day}" aria-label="${fullDay(day)}, ${plural(count, 'item')}">${label}</button>`;
+const plus = (day) => addPlus({ day }, `Add on ${fullDay(day)}`, { does: 'addday' });
 const cls = (day) => `${day === todayKey() ? 'now' : ''} ${day === calendar.day ? 'sel' : ''}`;
 
 function monthGrid() {
@@ -54,7 +55,7 @@ function monthGrid() {
   return `<div class="month">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => `<small aria-hidden="true">${d}</small>`).join('')}
     ${cells.map((day) => {
     const list = left(day);
-    return `<div class="cell ${day.startsWith(calendar.month) ? '' : 'out'} ${cls(day)}" data-drop="${day}">${dayButton(day, `<b>${Number(day.slice(8))}</b>`, list.length)}${wide.matches ? names(list) : dots(list)}</div>`;
+    return `<div class="cell ${day.startsWith(calendar.month) ? '' : 'out'} ${cls(day)}" data-drop="${day}">${dayButton(day, `<b>${Number(day.slice(8))}</b>`, list.length)}${wide.matches ? plus(day) + names(list) : dots(list)}</div>`;
   }).join('')}</div>`;
 }
 
@@ -74,7 +75,7 @@ function weekGrid() {
     const lines = Math.max(1, Math.floor((b.to - top) * 2.3 - 1.1));
     return chip(b.p, { tall, time: tall ? time : '', style: `--s:${top - from};--d:${b.to - top};--c:${b.col};--of:${b.of};--lines:${lines}` });
   };
-  const heads = days.map(({ day, count }) => `<div class="wd ${cls(day)}">${dayButton(day, `${fmt(day, { weekday: 'short' })}<b>${Number(day.slice(8))}</b>`, count)}</div>`).join('');
+  const heads = days.map(({ day, count }) => `<div class="wd ${cls(day)}">${dayButton(day, `${fmt(day, { weekday: 'short' })}<b>${Number(day.slice(8))}</b>`, count)}${plus(day)}</div>`).join('');
   const whole = days.map((d) => `<div class="wa" data-drop="${d.day}">${d.whole.map((p) => chip(p)).join('')}</div>`).join('');
   const labels = Array.from({ length: to - from }, (_, n) => `<small>${n ? clock(`${from + n}:00`) : ''}</small>`).join('');
   const columns = days.map(({ day, timed }) => `<div class="wc" data-drop="${day}">${timed.map(block).join('')}${day === todayKey() ? `<hr data-from="${from}" data-to="${to}">` : ''}</div>`).join('');
@@ -111,7 +112,7 @@ export function calendarPage() {
     <div class="mhead"><h2>${week ? weekName() : fmt(`${calendar.month}-01`, { month: 'long', year: 'numeric' })}</h2><span><button type="button" class="icon" data-do="turn" data-n="-1" aria-label="Previous ${unit}">‹</button><button type="button" class="icon" data-do="turn" data-n="1" aria-label="Next ${unit}">›</button></span>${here ? '' : '<button type="button" class="lnk" data-do="nowday">Today</button>'}${wide.matches ? `<div class="seg" role="group" aria-label="Show">${views}</div>` : ''}</div>
     ${week ? weekGrid() : monthGrid()}
     ${names.length > 1 ? `<p class="key">${names.map((c, i) => `<span><i class="g${i % 4}"></i>${esc(c.name || 'Google Calendar')}</span>`).join('')}</p>` : ''}
-    <section id="theday" data-drop="${calendar.day}"><h2>${fullDay(calendar.day)}</h2>${dayRows(calendar.day) || '<p class="note">Nothing planned.</p>'}${addRow({ at: calendar.day, day: calendar.day })}${doneOn(calendar.day)}</section>`;
+    <section id="theday" data-drop="${calendar.day}"><div class="th gap"><h2>${fullDay(calendar.day)}</h2>${addPlus({ at: calendar.day, day: calendar.day }, `Add on ${fullDay(calendar.day)}`, { main: true })}</div>${dayRows(calendar.day) || '<p class="note">Nothing planned.</p>'}${addSpot(calendar.day)}${doneOn(calendar.day)}</section>`;
 }
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -121,6 +122,13 @@ Object.assign(actions, {
     show(el.dataset.day);
     actions.redraw();
     if (wide.matches) $('#theday')?.scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
+  },
+  // The + on a day in the grid. That day gets chosen too, so it's easy to see
+  // where the task is going, but the month stays put.
+  addday(el) {
+    calendar.day = el.dataset.day;
+    actions.redraw();
+    actions.add(el);
   },
   turn(el) {
     const n = Number(el.dataset.n);

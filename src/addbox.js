@@ -6,7 +6,7 @@ import { esc, cap, clock, relDay, timeOf, todayKey, addDays, weekend, nextMonday
 import { repeatLabel } from './models.js';
 import { parseLine } from './parse.js';
 import { moveTo, projectNames, matchProject, slug } from './plan.js';
-import { $, wide, act, route, projectClass, projectHere, currentProjects, ensureProject, sectionsOf } from './ui.js';
+import { $, $$, wide, act, route, projectClass, projectHere, currentProjects, ensureProject, sectionsOf, tasksTitle } from './ui.js';
 import { calendar } from './views/calendar.js';
 
 const main = $('#main');
@@ -80,7 +80,7 @@ const MENUS = {
     return chip('data-pick="project" data-value=""', 'None', !it.project)
       + names.map((n) => chip(`data-pick="project" data-value="${esc(n)}"`, `<span class="pdot ${projectClass(n)}"></span>${esc(n)}`, slug(n) === slug(it.project))).join('')
       + `<input id="add-new" data-pick="project" placeholder="New project" aria-label="New project" enterkeyhint="done">${notThat('project', it.found.project, 'I didn’t mean a project')}`
-      + (heads.length ? `<p class="sub">Under</p>${chip('data-pick="section" data-value=""', 'No heading', !it.section)}${heads.map((s) => chip(`data-pick="section" data-value="${esc(s.id)}"`, esc(s.title), s.id === it.section)).join('')}` : '');
+      + (heads.length ? `<p class="sub">Under</p>${chip('data-pick="section" data-value=""', esc(tasksTitle(it.project)), !it.section)}${heads.map((s) => chip(`data-pick="section" data-value="${esc(s.id)}"`, esc(s.title), s.id === it.section)).join('')}` : '');
   },
 };
 
@@ -142,7 +142,7 @@ const usualDay = () => {
 
 // `from` is the button that was pressed; its data says what it stands for.
 export function openAdd(from = null) {
-  const at = from?.dataset.at ? from : wide.matches && $('.addr[data-at]', main);
+  const at = from || (wide.matches && $('.plus[data-main]', main));
   const { day, project, section } = at?.dataset || {};
   base = { day: day ?? usualDay(), project: project || projectHere(), section: section || '' };
   spot = wide.matches && at ? at.dataset.at : '';
@@ -195,11 +195,11 @@ function clear() {
 
 document.addEventListener('pointerdown', (ev) => {
   // Closing keeps whatever was typed, ready for next time.
-  if (isOpen() && !spot && !ev.target.closest('#add, #plus, #toast, [data-do="add"]')) shutAdd();
+  if (isOpen() && !spot && !ev.target.closest('#add, #plus, #toast, [data-at]')) shutAdd();
 });
 document.addEventListener('click', (ev) => {
   // In the page it waits for the whole click, so nothing moves under the pointer.
-  if (isOpen() && spot && !line.value && !ev.composedPath().includes(add) && !ev.target.closest('#plus, [data-do="add"]')) shutAdd();
+  if (isOpen() && spot && !line.value && !ev.composedPath().includes(add) && !ev.target.closest('#plus, [data-at]')) shutAdd();
 });
 
 // ---- adding ----
@@ -210,7 +210,7 @@ add.addEventListener('submit', (ev) => {
   if (!it.title) return line.focus({ preventScroll: true });
   const type = it.event ? 'event' : 'task';
   let e;
-  const seen = () => wide.matches && $(`[data-id="${CSS.escape(e.id)}"]`, main);
+  const seen = () => wide.matches && $$(`[data-id="${CSS.escape(e.id)}"]`, main).some((el) => el.getBoundingClientRect().top < innerHeight);
   act(() => (seen() ? '' : `Added to ${it.day ? relDay(it.day) : it.project || 'No date yet'}`), () => {
     if (it.project) ensureProject(it.project, { onlyNew: true });
     e = store.add({

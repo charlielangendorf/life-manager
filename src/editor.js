@@ -5,7 +5,7 @@ import { store, undoStep } from './store.js';
 import { createEntity, repeatLabel } from './models.js';
 import { esc, uid, todayKey, timeOf, addDays, weekend, nextMonday, startOfWeek, fmt, toNumber } from './utils.js';
 import { dayOf, whenOf, deadlineOf, moveTo, projectNames, matchProject, slug } from './plan.js';
-import { $, $$, ICON, actions, act, remember, openDialog, closeDialog, closeButton, sectionsOf } from './ui.js';
+import { $, $$, ICON, actions, act, remember, openDialog, closeDialog, closeButton, sectionsOf, tasksTitle } from './ui.js';
 
 // ---- ways to read and write a value ----
 
@@ -39,7 +39,7 @@ const SECTION = {
   label: 'Heading',
   type: 'select',
   when: (e) => sectionsOf(e.project).length > 0,
-  options: (e) => [['', 'None'], ...sectionsOf(e.project).map((s) => [s.id, s.title])],
+  options: (e) => [['', tasksTitle(e.project)], ...sectionsOf(e.project).map((s) => [s.id, s.title])],
   get: (e) => (sectionsOf(e.project).some((s) => s.id === e.extra?.section) ? e.extra.section : ''),
   set: (e, v) => withExtra(e, 'section', v),
 };
@@ -139,7 +139,7 @@ const review = (key, label) => ({
 const FIELDS = {
   task: () => [TITLE, { type: 'moves' }, ...WHEN, ...DEADLINE, PROJECT, SECTION, REPEAT,
     { id: 'star', label: 'Important', type: 'checkbox', get: (e) => e.priority === 'high', set: (e, v) => ({ priority: v ? 'high' : null }) },
-    GOAL, steps('subtasks', 'Steps', 'Add a step'), NOTES, KIND],
+    GOAL, steps('subtasks', 'Subtasks', 'Add a subtask'), NOTES, KIND],
   event: () => [TITLE, { type: 'moves' }, ...WHEN,
     { id: 'end', label: 'Last day', type: 'date', get: (e) => (e.dueDate || '').slice(0, 10), set: (e, v) => ({ dueDate: v && dayOf(e) && v > dayOf(e) ? v : null }) },
     PROJECT, SECTION, REPEAT, NOTES, KIND],

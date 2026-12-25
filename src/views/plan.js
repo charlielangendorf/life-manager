@@ -4,7 +4,7 @@ import { esc, cap, todayKey, addDays, fmt, fullDay } from '../utils.js';
 import { lateItems, undated, doneSince, dayOf, isOpen, inProject, slug } from '../plan.js';
 import { markOf, pressed, progress } from '../habits.js';
 import {
-  rows, dayRows, doneOn, doneFold, addRow, addPlus, addSpot, fold, projectClass, projectHref, currentProjects,
+  rows, dayRows, doneOn, doneFold, addPlus, addSpot, fold, projectClass, projectHref, currentProjects,
 } from '../ui.js';
 
 // ---- today ----
@@ -31,8 +31,8 @@ export function today() {
   return `<h1>${fmt(day, { weekday: 'long' })}</h1><p class="sub">${fmt(day, { month: 'long', day: 'numeric' })}</p>
     ${habitsPanel(day)}
     <section data-drop="${day}">
-      <div class="th"><h2>Tasks</h2>${late ? `<button type="button" class="lnk late" data-do="sort">${late} overdue</button>` : ''}</div>
-      ${dayRows(day) || `<p class="note">${doneOn(day) ? 'All done for today.' : 'Nothing planned today.'}</p>`}${addRow({ at: day, day })}${doneOn(day)}
+      <div class="th"><h2>Tasks</h2>${late ? `<button type="button" class="lnk late" data-do="sort">${late} overdue</button>` : ''}${addPlus({ at: day, day }, 'Add a task for today', { main: true })}</div>
+      ${dayRows(day) || `<p class="note">${doneOn(day) ? 'All done for today.' : 'Nothing planned today.'}</p>`}${addSpot(day)}${doneOn(day)}
     </section>
     <section class="jot"><div class="th"><h2><label for="jot">Journal</label></h2><a class="lnk" href="#/notebook/journal">Past entries</a></div>
       <textarea id="jot" rows="2" data-save="journal" data-day="${day}" placeholder="How was today?">${esc(entryFor(day)?.notes)}</textarea></section>`;

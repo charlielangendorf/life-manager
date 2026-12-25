@@ -5,7 +5,7 @@ import { esc, cap, clock, todayKey, daysBetween, fullDay } from '../utils.js';
 import { dayOf, doneSince, isOpen, isPast, inProject, projectNames, slug } from '../plan.js';
 import { datesOf } from '../blocks.js';
 import {
-  $, $$, ICON, actions, rows, doneFold, addRow, addPlus, addSpot, noteRow, linkRow, projectClass, projectHere, sectionsOf,
+  $, $$, ICON, actions, rows, doneFold, addPlus, addSpot, noteRow, linkRow, projectClass, projectHere, sectionsOf, tasksTitle,
 } from '../ui.js';
 import { MORE, colsOf, canCopy, moveBlock, sideways } from '../projects.js';
 import { sortable } from '../drag.js';
@@ -29,7 +29,7 @@ const isFolded = (name, key) => (loadSettings().folded || []).includes(foldKey(n
 
 const none = (text) => `<p class="note">${text}</p>`;
 
-// One line for adding, made to look like the "Add task" line.
+// One line for adding, made to look like the "Add project" line.
 const slim = (id, attrs, hint, more = '') => `<form class="slim" ${attrs}><b aria-hidden="true">+</b><label class="sr" for="${id}">${hint}</label><input id="${id}" placeholder="${hint}" autocomplete="off" enterkeyhint="done">${more}</form>`;
 
 // The day can be typed along with the name, or picked. The boxes for picking
@@ -107,10 +107,12 @@ function read(name) {
       if (key === 'tasks') {
         const list = under('');
         return {
-          title: 'Tasks',
+          title: tasksTitle(name),
+          name: true,
           count: list.length || '',
           attrs: into,
-          body: (rows(list, { tag: false }) || (open.length ? '' : none('Nothing open.'))) + (editing ? '' : addRow({ at: 'here', project: name })),
+          side: addPlus({ at: 'here', project: name }, 'Add a task', { main: true }),
+          body: (rows(list, { tag: false }) || (open.length ? '' : none('Nothing open.'))) + addSpot('here'),
         };
       }
       if (key === 'links') {
@@ -144,8 +146,8 @@ function draw(name, key, b, { alone, first, last }) {
       ${first ? '' : tool('shiftblock', key, ICON.up, `Move ${b.title} up`, 'updown', '-1')}${last ? '' : tool('shiftblock', key, ICON.down, `Move ${b.title} down`, 'updown', '1')}
       ${tool('grip', key, ICON.grip, `Move ${b.title}. Drag it, or use the arrow keys`, 'grip')}</span></h2><div class="peek" inert>${b.body}</div></section>`;
   }
-  // A project that's only a list doesn't need a title over it.
-  if (alone) return `<section class="bk day" data-block="${esc(key)}" ${b.attrs || ''}>${b.body}</section>`;
+  // Folding the only thing there is would leave an empty page.
+  if (alone) return `<section class="bk day" data-block="${esc(key)}" ${b.attrs || ''}><h2 class="head">${title}${b.side || ''}</h2>${b.body}</section>`;
   const folded = isFolded(name, key);
   return `<section class="bk day" data-block="${esc(key)}" ${b.attrs || ''}><h2 class="head"><button type="button" class="shut" data-do="foldblock" data-k="${esc(key)}" aria-expanded="${!folded}">${title}${ICON.chevron}</button>${folded ? `<span>${b.count || ''}</span>` : b.side || ''}</h2>${folded ? '' : b.body}</section>`;
 }

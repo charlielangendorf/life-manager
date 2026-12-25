@@ -30,6 +30,7 @@ export const ICON = {
   flag: svg(13, '<path d="M5 20V3M5 4h12l-3 4.5 3 4.5H5"/>', 2.2),
   repeat: svg(18, '<path d="M4 11a7 7 0 0 1 12-5l2 2M18 4v4h-4M18 11a7 7 0 0 1-12 5l-2-2M4 18v-4h4"/>'),
   close: svg(18, '<path d="M5 5l12 12M17 5L5 17"/>', 2),
+  plus: svg(22, '<circle cx="11" cy="11" r="9.4"/><path d="M11 7v8M7 11h8"/>', 1.6),
   up: svg(18, '<path d="M5 13.5l6-6 6 6"/>', 2),
   down: svg(18, '<path d="M5 8.5l6 6 6-6"/>', 2),
   grip: '<svg width="18" height="22" viewBox="0 0 18 22" fill="currentColor" aria-hidden="true"><path d="M6 3.5h.01M12 3.5h.01M6 11h.01M12 11h.01M6 18.5h.01M12 18.5h.01" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/></svg>',
@@ -142,6 +143,8 @@ export const projectHref = (name) => `#/project/${encodeURIComponent(slug(name))
 // A project's own entry, if it has one, and the headings kept in it.
 export const entryOf = (name) => store.all('project').find((p) => slug(p.title) === slug(name));
 export const sectionsOf = (name) => (name && entryOf(name)?.extra?.sections) || [];
+// What the tasks that aren't under a heading are listed under.
+export const tasksTitle = (name) => (name && entryOf(name)?.extra?.tasksTitle) || 'Tasks';
 export function ensureProject(name, { onlyNew = false } = {}) {
   if (onlyNew && projectNames(store.entities).some((n) => slug(n) === slug(name))) return entryOf(name);
   return entryOf(name) || store.add({ type: 'project', title: name });
@@ -173,7 +176,7 @@ function whenText(e, { day, start = day }) {
     open && time && start === day ? clock(time) : '',
     spanOf(e) ? `until ${shortDay(addDays(start || dayOf(e), spanOf(e)))}` : '',
     open ? repeatLabel(e.extra?.recurrence) : '',
-    open && steps.length ? `${steps.filter((s) => s.done).length} of ${plural(steps.length, 'step')}` : '',
+    open && steps.length ? `${steps.filter((s) => s.done).length} of ${plural(steps.length, 'subtask')}` : '',
   ].filter(Boolean).join(', '));
 }
 
@@ -251,12 +254,10 @@ export const dayRows = (day) => {
     + (rest.length ? `<ul>${rest.map((p) => (p.e.google ? googleRow(p.e, p) : row(p.e, p))).join('')}</ul>` : '');
 };
 
-// A place the add box can open in. `at` names it; the rest is what a task
-// added there gets.
-const addData = ({ at, day = '', project = '', section = '' }) => `data-do="add" data-at="${esc(at)}" data-day="${day}" data-project="${esc(project)}" data-section="${esc(section)}"`;
-export const addRow = (where) => `<div class="spot" data-spot="${esc(where.at)}"><button type="button" class="addr" ${addData(where)}><b aria-hidden="true">+</b>Add task</button></div>`;
-// The same behind a small + on a heading, with the box opening further down.
-export const addPlus = (where, label) => `<button type="button" class="icon plus" ${addData(where)} aria-label="${esc(label)}">+</button>`;
+// The round + that adds a task, and the place the add box opens in. `at` ties
+// the two together ('' lets the box float); the rest is what a task added there
+// gets. `main` marks the one that the N key and the sidebar's button stand for.
+export const addPlus = ({ at = '', day = '', project = '', section = '' }, label, { main = false, does = 'add' } = {}) => `<button type="button" class="icon plus" data-do="${does}" data-at="${esc(at)}" data-day="${day}" data-project="${esc(project)}" data-section="${esc(section)}" ${main ? 'data-main' : ''} aria-label="${esc(label)}" title="${esc(label)}">${ICON.plus}</button>`;
 export const addSpot = (at) => `<div class="spot" data-spot="${esc(at)}"></div>`;
 
 // Anything from the notebook: tap to open it. `under` is plain text, `side`

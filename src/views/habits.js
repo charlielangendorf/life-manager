@@ -47,7 +47,7 @@ function year(h) {
   };
   return `<section class="ycard" data-id="${esc(h.id)}"><div class="th"><h2>${esc(h.title)}</h2>${editButton(h)}</div>
     <p class="sub">${esc([h.extra?.cue && cap(h.extra.cue), count(h), `${n('done')} done and ${n('partly')} partly in a year`].filter(Boolean).join(', '))}</p>
-    <div class="year" role="group" aria-label="${esc(h.title)}, the last 365 days">${['Mon', 'Wed', 'Fri'].map((d, i) => `<small class="wd" style="--r:${i * 2 + 3}" aria-hidden="true">${d}</small>`).join('')}
+    <div class="year" role="group" aria-label="${esc(h.title)}, the last 365 days">${['Mon', 'Wed', 'Fri'].map((d, i) => `<small class="wname" style="--r:${i * 2 + 3}" aria-hidden="true">${d}</small>`).join('')}
     ${list.map((r, m) => `<small class="${m || r.days.length > 20 ? '' : 'part'}" style="--w:${Math.floor(n365 / 7) + 2};--m:${m + 1}" aria-hidden="true">${fmt(`${r.month}-01`, { month: 'short' })}</small>${r.days.map((d) => dot(d, m)).join('')}`).join('')}</div></section>`;
 }
 

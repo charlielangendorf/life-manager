@@ -11,7 +11,7 @@ import { sortable } from './drag.js';
 import { arrange, shift, across, inOrder, takeLines } from './blocks.js';
 import {
   $, $$, ICON, actions, act, toast, openDialog, closeDialog, closeButton, projectClass, projectHref, projectHere, currentProjects,
-  orderOf, ORDER, HUES, entryOf, ensureProject, sectionsOf,
+  orderOf, ORDER, HUES, entryOf, ensureProject, sectionsOf, tasksTitle,
 } from './ui.js';
 
 let naming = null; // what the open dialog does with the name: { was, save }
@@ -213,6 +213,7 @@ function copyLayout(from, to) {
     return store.add({ type: e.type, title: e.title, project: to, extra }).id;
   }).filter((k) => k !== 'more' && (plain || !had.flat().includes(k))));
   setCols(to, plain ? copies : had.map((col, n) => [...col, ...copies[n]]), []);
+  if (plain && tasksTitle(from) !== 'Tasks') setExtra(to, { tasksTitle: tasksTitle(from) });
 }
 
 // Show a block that has just been added or moved.
@@ -256,13 +257,13 @@ Object.assign(actions, {
 
   nameblock({ dataset: { k } }) {
     const name = projectHere();
-    const heading = sectionsOf(name).find((s) => s.id === k);
+    const heading = k === 'tasks' ? { title: tasksTitle(name) } : sectionsOf(name).find((s) => s.id === k);
     askName({
       title: heading ? 'Rename heading' : `Rename ${store.get(k).type === 'note' ? 'notepad' : 'checklist'}`,
       was: heading?.title || store.get(k).title,
       button: 'Done',
       save: (title) => act('', () => (heading
-        ? setExtra(name, { sections: sectionsOf(name).map((s) => (s.id === k ? { ...s, title } : s)) })
+        ? setExtra(name, k === 'tasks' ? { tasksTitle: title } : { sections: sectionsOf(name).map((s) => (s.id === k ? { ...s, title } : s)) })
         : store.update(k, { title }))),
     });
   },
@@ -274,7 +275,7 @@ Object.assign(actions, {
     const heading = sectionsOf(name).find((s) => s.id === k);
     if (heading) {
       const under = store.entities.filter((e) => e.extra?.section === k);
-      act(under.length ? 'Heading removed. Its tasks are under Tasks' : 'Heading removed', () => {
+      act(under.length ? `Heading removed. Its tasks are under ${tasksTitle(name)}` : 'Heading removed', () => {
         setExtra(name, { sections: sectionsOf(name).filter((s) => s.id !== k) });
         for (const e of under) store.update(e.id, { extra: withoutSection(e) });
       });
@@ -321,7 +322,7 @@ Object.assign(actions, {
     const name = projectHere();
     box.value = text; // before the page is redrawn, which keeps what's in the box
     box.setSelectionRange(Math.min(at, text.length), Math.min(at, text.length));
-    act(names.length > 1 ? `${names.length} tasks added` : 'Added to Tasks', () => {
+    act(names.length > 1 ? `${names.length} tasks added` : `Added to ${tasksTitle(name)}`, () => {
       for (const title of names) store.add({ type: 'task', title: cap(title), project: name });
       store.update(k, { notes: text });
     });

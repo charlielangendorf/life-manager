@@ -166,7 +166,7 @@ main:has(.htop) { max-width: 1180px; }
 .ycard h2 { margin: 0; overflow-wrap: anywhere; }
 .year { display: grid; grid-template-columns: 38px repeat(53, minmax(0, 1fr)); align-items: center; margin-top: 8px; }
 .year small { grid-area: 1 / var(--w); width: 0; white-space: nowrap; font-size: var(--small); color: var(--dim); }
-.year .wd { grid-area: var(--r) / 1; line-height: 0; }
+.year .wname { grid-area: var(--r) / 1; line-height: 0; }
 .year .part { display: none; } /* no room before the next month's name */
 .year button { grid-area: var(--r) / var(--w); }
 .year button { aspect-ratio: 1; display: grid; place-items: center; }
@@ -254,7 +254,10 @@ button.when:hover { color: var(--ink); }
 .head :is(a, button:not(.plus)) { min-height: 44px; overflow-wrap: anywhere; }
 .head button:hover { color: var(--acc); }
 .plus { font-size: 24px; font-weight: 400; line-height: 1; color: var(--acc); }
-.head .plus { margin-inline-start: auto; margin-inline-end: -14px; }
+.plus:hover { color: var(--ink); }
+:is(.head, .th) .plus { margin-inline-start: auto; margin-inline-end: -11px; }
+.th .late { margin-inline-start: auto; }
+.th .late + .plus { margin-inline-start: 0; }
 .drop { background: color-mix(in srgb, var(--acc) 12%, transparent); }
 
 .seg { display: flex; gap: 20px; margin-top: 4px; }
@@ -345,6 +348,11 @@ main:has(.month, .week) { max-width: 1240px; }
 .cell.out > * { opacity: .55; }
 .num::after { content: ''; position: absolute; inset: 0; } /* anywhere on the day chooses it */
 .num b { font-weight: 400; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; }
+.cell .plus { position: absolute; z-index: 1; top: 1px; right: 0; width: 34px; height: 36px; }
+.cell:not(.out) .plus:not(:hover, :focus-visible) { opacity: .7; }
+:is(.cell, .wd) .plus { color: var(--dim); }
+:is(.cell, .wd) .plus:hover { color: var(--ink); }
+:is(.cell, .wd) .plus svg { width: 18px; height: 18px; }
 .now .num b { background: var(--acc); color: var(--bg); font-weight: 700; }
 .cell:is(:hover, .sel, .drop) { background: var(--field); }
 .more { color: var(--dim); font-size: var(--small); line-height: 20px; padding-inline: 6px; }
@@ -362,11 +370,13 @@ main:has(.month, .week) { max-width: 1240px; }
 .ev svg { color: var(--dim); }
 
 .week { --h: 46px; display: grid; grid-template-columns: 58px repeat(7, minmax(0, 1fr)); margin-top: 8px; }
-.wd { position: relative; border-radius: 5px 5px 0 0; }
-.wd .num { width: 100%; display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 44px; font-size: var(--small); color: var(--dim); }
+.wd { position: relative; border-radius: 5px 5px 0 0; display: flex; justify-content: center; align-items: center; }
+.wd .plus { z-index: 1; width: 32px; height: 36px; margin-inline-end: -6px; }
+.wd .num { display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 44px; font-size: var(--small); color: var(--dim); }
 .wd .num b { font-size: 17px; color: var(--ink); }
 .wd.now .num b { color: var(--bg); }
 .wd:is(:hover, .sel) { background: var(--field); }
+@media (max-width: 1079px) { .wd { flex-direction: column; } .wd .plus { margin: -8px 0 0; } }
 .wl, .hrs small { color: var(--dim); font-size: var(--small); text-align: end; padding-inline-end: 9px; }
 .wl { padding-top: 6px; }
 .wa { display: flex; flex-direction: column; gap: 2px; padding: 4px 2px 6px; border-inline-start: 1px solid var(--line); }
@@ -440,7 +450,6 @@ textarea.big { resize: none; line-height: 1.3; margin-top: 4px; }
 #add { display: none; position: fixed; z-index: 12; inset: 16vh 0 auto; margin: auto; width: min(560px, calc(100vw - 24px)); background: var(--bg); border-radius: 14px; padding: 14px 18px 16px; gap: 8px; flex-wrap: wrap; align-items: center; box-shadow: 0 0 0 100vmax #10183366, 0 18px 50px #0005; }
 #add.open { display: flex; }
 #add.here { position: static; width: 100%; margin: 8px 0 12px; border-radius: var(--r); padding: 8px 14px 12px; box-shadow: inset 0 0 0 1.5px var(--dim); scroll-margin: 90px; }
-.spot:has(#add) .addr { display: none; }
 #line { width: 100%; border: 0; padding: 0; background: none; outline: 0; height: 46px; font-size: 18px; }
 #picks, #choices { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 #picks { display: contents; } /* so its buttons share a line with Add */
@@ -495,7 +504,7 @@ dialog h1 { margin: 6px 0; font: 700 26px/1.2 var(--body); }
   .hcard { grid-template-columns: minmax(0, 1fr); }
   .year { grid-template-columns: 30px repeat(31, minmax(0, 1fr)); row-gap: 7px; }
   .year small, .year .part { display: block; grid-area: var(--m) / 1; }
-  .year .wd { display: none; }
+  .year .wname { display: none; }
   .year button { grid-area: var(--m) / var(--d); }
   .year button::before { width: 82%; }
   .year .t::before { box-shadow: 0 0 0 1px var(--bg), 0 0 0 2.5px var(--ink); }
