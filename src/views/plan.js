@@ -40,8 +40,8 @@ export function today() {
 
 // ---- tasks: the week, or by project ----
 
-const tabs = (now) => `<h1>Tasks</h1><nav class="seg" aria-label="Tasks">${[['upcoming', 'Next 7 days'], ['tasks', 'By project']]
-  .map(([page, label]) => `<a href="#/${page}" ${page === now ? 'aria-current="page"' : ''}>${label}</a>`).join('')}</nav>`;
+const tabs = (now, more = '') => `<h1>Tasks</h1><nav class="seg" aria-label="Tasks">${[['upcoming', 'Next 7 days'], ['tasks', 'By project']]
+  .map(([page, label]) => `<a href="#/${page}" ${page === now ? 'aria-current="page"' : ''}>${label}</a>`).join('')}${more}</nav>`;
 
 // A heading with a + that adds under it.
 const head = (name, where, label) => `<h2 class="head">${name}${addPlus(where, label)}</h2>`;
@@ -62,7 +62,7 @@ export function byProject() {
   const loose = open.filter((e) => !e.project);
   const done = doneSince(store.entities, addDays(todayKey(), -30)).slice(0, 12);
   const names = currentProjects();
-  return `${tabs('tasks')}
+  return `${tabs('tasks', names.length > 1 ? '<button type="button" data-do="orderprojects">Reorder</button>' : '')}
     ${names.map((name) => {
     const at = `project ${slug(name)}`;
     return `<section class="day" data-into="${esc(name)}">${head(`<a href="${esc(projectHref(name))}"><span class="pdot ${projectClass(name)}"></span>${esc(name)}</a>`, { at, project: name }, `Add to ${name}`)}${rows(open.filter((e) => inProject(e, name)), { tag: false })}${addSpot(at)}</section>`;

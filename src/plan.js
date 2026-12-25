@@ -129,6 +129,13 @@ export function projectNames(entities) {
     .map((p) => spelled.get(p.key) || p.name);
 }
 
+// Names in the order they've been put in (`saved` holds their slugs). Any that
+// haven't been placed yet go last, by name.
+export function inPlace(names, saved = []) {
+  const at = (name) => (saved.indexOf(slug(name)) + 1) || saved.length + 1;
+  return [...names].sort((a, b) => at(a) - at(b) || a.localeCompare(b));
+}
+
 export const inProject = (e, name) => Boolean(e.project && name) && slug(e.project) === slug(name);
 
 // "#job-search" means the existing "Job search"; anything new is kept as typed.

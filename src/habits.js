@@ -39,7 +39,7 @@ export function setMark(log, day, mark) {
 // What pressing a day does: done, then partly, then clear.
 export const nextMark = (mark) => ({ '': 'done', done: 'partly', partly: '' }[mark]);
 
-// The last 365 days as rows, one for each month: { month, days }.
+// The last 365 days, by month: { month, days }.
 export function yearRows(today = todayKey()) {
   const rows = [];
   for (let n = -364; n <= 0; n += 1) {

@@ -4,7 +4,7 @@
 import { store } from './store.js';
 import { esc, cap, clock, pad, relDay, shortDay, plural, timeOf, todayKey, addDays, safeUrl, hostOf } from './utils.js';
 import { repeatLabel } from './models.js';
-import { dayOf, whenOf, deadlineOf, doneDay, isOpen, isPast, isStar, spanOf, itemsOn, byTime, projectNames, slug, inProject } from './plan.js';
+import { dayOf, whenOf, deadlineOf, doneDay, isOpen, isPast, isStar, spanOf, itemsOn, byTime, projectNames, slug, inProject, inPlace } from './plan.js';
 import { googleOn, calendars } from './google.js';
 
 export const $ = (selector, root = document) => root.querySelector(selector);
@@ -121,7 +121,12 @@ export const closeButton = `<button type="button" class="icon" data-do="close" a
 
 // ---- projects ----
 
+// Its own colour if one was picked, or else the next of the first seven.
+export const HUES = ['Clay', 'Sage', 'Rose', 'Sky', 'Lavender', 'Stone', 'Spruce', 'Indigo', 'Brick', 'Straw', 'Moss', 'Walnut'];
+
 export function projectClass(name) {
+  const picked = entryOf(name)?.extra?.color;
+  if (HUES[picked]) return `k${Number(picked)}`;
   const at = projectNames(store.entities).findIndex((n) => slug(n) === slug(name));
   return `k${Math.max(0, at) % 7}`;
 }
@@ -142,12 +147,15 @@ export function ensureProject(name, { onlyNew = false } = {}) {
   return entryOf(name) || store.add({ type: 'project', title: name });
 }
 
+// The id of the entry that holds the order projects were put in.
+export const ORDER = 'project-order';
+export const orderOf = () => store.get(ORDER)?.extra?.list || [];
+
 // Projects worth listing: added by hand, something open, or finished in the last month.
 export function currentProjects() {
   const recent = addDays(todayKey(), -30);
-  return projectNames(store.entities)
-    .filter((name) => entryOf(name) || store.entities.some((e) => inProject(e, name) && (doneDay(e) >= recent || (isOpen(e) && !isPast(e)))))
-    .sort((a, b) => a.localeCompare(b));
+  return inPlace(projectNames(store.entities)
+    .filter((name) => entryOf(name) || store.entities.some((e) => inProject(e, name) && (doneDay(e) >= recent || (isOpen(e) && !isPast(e))))), orderOf());
 }
 
 const projectTag = (e) => (e.project

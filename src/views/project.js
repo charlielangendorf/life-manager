@@ -2,12 +2,13 @@
 // or removed after pressing Edit, so nothing gets in the way the rest of the time.
 import { store, loadSettings, saveSettings } from '../store.js';
 import { esc, cap, clock, todayKey, daysBetween, fullDay } from '../utils.js';
-import { doneSince, isOpen, isPast, inProject, projectNames, slug } from '../plan.js';
+import { dayOf, doneSince, isOpen, isPast, inProject, projectNames, slug } from '../plan.js';
 import { datesOf } from '../blocks.js';
 import {
   $, $$, ICON, actions, rows, doneFold, addRow, addPlus, addSpot, noteRow, linkRow, projectClass, projectHere, sectionsOf,
 } from '../ui.js';
 import { MORE, colsOf, canCopy, moveBlock, sideways } from '../projects.js';
+import { sortable } from '../drag.js';
 import { goalNext, byDay } from './plan.js';
 
 let editing = false;
@@ -31,6 +32,10 @@ const none = (text) => `<p class="note">${text}</p>`;
 // One line for adding, made to look like the "Add task" line.
 const slim = (id, attrs, hint, more = '') => `<form class="slim" ${attrs}><b aria-hidden="true">+</b><label class="sr" for="${id}">${hint}</label><input id="${id}" placeholder="${hint}" autocomplete="off" enterkeyhint="done">${more}</form>`;
 
+// The day can be typed along with the name, or picked. The boxes for picking
+// stay out of the way until someone is adding one.
+const newDate = slim('newdate', 'data-form="date"', 'Add a date', `<input type="date" id="newday" min="${todayKey()}" aria-label="Day"><button class="lnk">Add</button>`);
+
 function daysLeft({ day, start }) {
   const n = daysBetween(todayKey(), day);
   if (start < day) return 'Now';
@@ -50,9 +55,13 @@ function dateRow(d) {
 function read(name) {
   const mine = store.entities.filter((e) => inProject(e, name));
   const items = mine.filter((e) => e.type === 'task' || e.type === 'event');
-  const open = items.filter((e) => isOpen(e) && !isPast(e)).sort(byDay);
   const heads = sectionsOf(name);
   const known = new Set(heads.map((s) => s.id));
+  // With a Dates block on the page, that's where events go, unless they were
+  // put under a heading.
+  const dated = colsOf(name).flat().includes('dates');
+  const open = items.filter((e) => isOpen(e) && !isPast(e)
+    && !(dated && e.type === 'event' && dayOf(e) && !known.has(e.extra?.section))).sort(byDay);
   const under = (id) => open.filter((e) => (known.has(e.extra?.section) ? e.extra.section : '') === id);
   const into = `data-into="${esc(name)}"`;
 
@@ -114,7 +123,7 @@ function read(name) {
       }
       if (key === 'dates') {
         const list = datesOf(mine, todayKey());
-        return { title: 'Dates', count: list.length || '', body: list.length ? `<ul>${list.map(dateRow).join('')}</ul>` : none('Deadlines and events in this project show up here.') };
+        return { title: 'Dates', count: list.length || '', body: `${list.length ? `<ul>${list.map(dateRow).join('')}</ul>` : none('Deadlines in this project show up here by themselves. Dates you add also go on your calendar.')}${newDate}` };
       }
       const list = mine.filter((x) => MORE[x.type]);
       return { title: 'From your notebook', count: list.length, body: `<ul>${list.map((x) => noteRow(x, { tag: false, under: MORE[x.type] })).join('')}</ul>` };
@@ -153,8 +162,8 @@ export function project(slugged) {
   const two = editing || (cols[0].length > 0 && cols[1].length > 0);
   const column = (col, n) => (two || col.length ? `<div class="col" data-col-n="${n}">${col.map((key) => draw(name, key, block(key), { alone, first: key === flat[0], last: key === flat.at(-1) })).join('')}</div>` : '');
   const bar = `<div class="editbar"><span>Add</span>${chip('heading', 'Heading')}${chip('note', 'Notepad')}${chip('checklist', 'Checklist')}${flat.includes('links') ? '' : chip('links', 'Links')}${flat.includes('dates') ? '' : chip('dates', 'Dates')}
-    <span class="btns">${canCopy(name) ? '<button type="button" class="lnk" data-do="copylayout">Copy a layout</button>' : ''}<button type="button" class="lnk" data-do="editproject" data-k="${esc(name)}">Rename or delete project</button></span></div>`;
-  return `<div class="ptop"><h1><span class="pdot ${projectClass(name)}"></span>${esc(name)}</h1><button type="button" class="${editing ? 'stampbtn' : 'lnk'}" data-do="editpage">${editing ? 'Done' : 'Edit'}</button></div>
+    <span class="btns">${canCopy(name) ? '<button type="button" class="lnk" data-do="copylayout">Copy a layout</button>' : ''}<button type="button" class="lnk" data-do="editproject" data-k="${esc(name)}">Name, color or delete</button></span></div>`;
+  return `<div class="ptop"><div class="named"><button type="button" data-do="recolor" data-k="${esc(name)}" aria-label="Change its color" title="Change its color"><span class="pdot ${projectClass(name)}"></span></button><h1>${esc(name)}</h1></div><button type="button" class="${editing ? 'stampbtn' : 'lnk'}" data-do="editpage">${editing ? 'Done' : 'Edit'}</button></div>
     ${editing ? bar : ''}
     ${editing ? '' : mine.filter((e) => e.type === 'goal').map((g) => `<button type="button" class="goal" data-do="open" data-id="${esc(g.id)}"><b>Goal: ${esc(g.title)}</b><span>${esc(cap(goalNext(g)))}</span></button>`).join('')}
     <div class="cols ${two ? 'two' : ''} ${editing ? 'moving' : ''}">${cols.map(column).join('')}</div>
@@ -178,59 +187,15 @@ Object.assign(actions, {
 
 // ---- moving a block by its handle, with a mouse, finger or the arrow keys ----
 
-let held = null; // { el, y, timer }
-
-const colsNow = () => $$('.cols .col').map((col) => $$('.bk', col).map((el) => el.dataset.block));
-
-document.addEventListener('pointerdown', (ev) => {
-  const grip = ev.target.closest?.('.grip');
-  if (!grip || ev.button) return;
-  ev.preventDefault(); // or it would start selecting text
-  grip.focus({ preventScroll: true });
-  const el = grip.closest('.bk');
-  el.classList.add('held');
-  document.documentElement.setPointerCapture(ev.pointerId);
-  // Near the top or bottom of the window, the page moves along.
-  const timer = setInterval(() => {
-    const edge = 70;
-    if (held.y < edge) scrollBy(0, -9);
-    else if (held.y > innerHeight - edge) scrollBy(0, 9);
-  }, 16);
-  held = { el, y: ev.clientY, timer };
+sortable({
+  grab: '.tools .grip',
+  item: '.bk',
+  lists: '.cols .col',
+  done: (el) => moveBlock(el.dataset.block, $$('.cols .col').map((col) => $$('.bk', col).map((bk) => bk.dataset.block))),
 });
-
-document.addEventListener('pointermove', (ev) => {
-  if (!held) return;
-  held.y = ev.clientY;
-  const away = (el) => {
-    const r = el.getBoundingClientRect();
-    return Math.max(r.left - ev.clientX, 0, ev.clientX - r.right) + Math.max(r.top - ev.clientY, 0, ev.clientY - r.bottom);
-  };
-  const [col] = $$('.cols .col').sort((a, b) => away(a) - away(b));
-  if (!col || !held.el.isConnected) return;
-  const next = $$('.bk', col).find((el) => {
-    if (el === held.el) return false;
-    const r = el.getBoundingClientRect();
-    return ev.clientY < r.top + r.height / 2;
-  }) || null;
-  if (held.el.parentNode !== col || held.el.nextElementSibling !== next) col.insertBefore(held.el, next);
-});
-
-function letGo(keep) {
-  if (!held) return;
-  const { el, timer } = held;
-  clearInterval(timer);
-  held = null;
-  el.classList.remove('held');
-  // The page may have been redrawn meanwhile, by another device's changes.
-  if (keep && el.isConnected) moveBlock(el.dataset.block, colsNow());
-  else actions.redraw();
-}
-document.addEventListener('pointerup', () => letGo(true));
-document.addEventListener('pointercancel', () => letGo(false));
 
 document.addEventListener('keydown', (ev) => {
-  const grip = ev.target.closest?.('.grip');
+  const grip = ev.target.closest?.('.tools .grip');
   if (!grip) return;
   if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') actions.shiftblock({ dataset: { k: grip.dataset.k, step: ev.key === 'ArrowUp' ? '-1' : '1' } });
   else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') sideways(grip.dataset.k, ev.key === 'ArrowLeft' ? 0 : 1);

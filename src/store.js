@@ -23,6 +23,7 @@ const FILE_OF = {
   project: 'projects.json',
   note: 'projects.json',
   checklist: 'projects.json',
+  order: 'projects.json',
 };
 
 export const DATA_FILES = [...new Set(Object.values(FILE_OF)), 'misc.json'];

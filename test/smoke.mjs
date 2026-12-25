@@ -178,6 +178,10 @@ assert.deepEqual([report.dueDate, report.extra.deadline], ['2026-07-09', '2026-0
 // ---- a project exists as soon as it's added, and spells its own name ----
 const projects = [createEntity({ project: 'job search', createdAt: '2026-01-01' }), createEntity({ type: 'project', title: 'Job search' }), createEntity({ type: 'project', title: 'Garden' })];
 assert.deepEqual(p.projectNames(projects), ['Job search', 'Garden']);
+assert.deepEqual(p.inPlace(['Job search', 'Garden']), ['Garden', 'Job search']);                                  // by name until they're moved
+assert.deepEqual(p.inPlace(['Art', 'Garden', 'Job search', 'Zoo'], ['zoo', 'job-search', 'gone']), ['Zoo', 'Job search', 'Art', 'Garden']); // new ones last
+assert.deepEqual(p.projectNames([...projects, createEntity({ id: 'project-order', type: 'order', title: 'Order' })]), ['Job search', 'Garden']);
+assert.equal(store.fileForEntity({ type: 'order' }), 'projects.json');
 assert.equal(p.inProject(createEntity(), ''), false);
 assert.equal(u.shortDay('2027-01-08', '2026-12-25'), 'Jan 8');
 assert.equal(u.shortDay('2027-11-08', '2026-12-25'), 'Nov 8, 2027');

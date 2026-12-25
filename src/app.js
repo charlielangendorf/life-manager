@@ -11,7 +11,7 @@ import {
 } from './ui.js';
 import { openEditor, editorInput, editorLeaving, editorLost, setDayInEditor, moveChips } from './editor.js';
 import { openAdd, liftAdd, settleAdd, escapeAdd, dueWords } from './addbox.js';
-import { nameGiven, moveInto, addItem } from './projects.js';
+import { nameGiven, moveInto, addItem, addDate } from './projects.js';
 import { today, upcoming, byProject } from './views/plan.js';
 import { project, stopEditing } from './views/project.js';
 import { calendarPage, calendar, moveNow } from './views/calendar.js';
@@ -80,7 +80,7 @@ function drawSide(page, arg) {
   const names = currentProjects();
   $('#projs').innerHTML = `<h2>Projects<button type="button" class="plus" data-do="newproject" aria-label="Add project" title="Add project">+</button></h2>${names.map((name) => {
     const open = store.all('task').filter((e) => isOpen(e) && inProject(e, name)).length;
-    return `<a href="${esc(projectHref(name))}"><span class="pdot ${projectClass(name)}"></span><span class="pname">${esc(name)}</span><span class="n">${open || ''}</span></a>`;
+    return `<a href="${esc(projectHref(name))}" data-name="${esc(name)}" draggable="false"><span class="pdot ${projectClass(name)}"></span><span class="pname">${esc(name)}</span><span class="n">${open || ''}</span></a>`;
   }).join('')}`;
   const place = { tasks: 'upcoming', project: 'upcoming' }[page] || page;
   const exact = page === 'project' ? projectHref(arg) : `#/${page}/${arg}`;
@@ -137,7 +137,7 @@ function search(text) {
   const q = text.trim().toLowerCase();
   const names = projectNames(store.entities).map((n) => ({ label: n, note: 'project', to: projectHref(n), at: n }));
   const pages = pageList().map((p) => ({ label: p.name, note: 'page', to: `#/notebook/${p.key}`, at: p.name }));
-  const items = store.entities.filter((e) => e.type !== 'project').map((e) => ({
+  const items = store.entities.filter((e) => e.type !== 'project' && e.type !== 'order').map((e) => ({
     id: e.id,
     label: e.type === 'journal' ? (e.notes || e.title).slice(0, 80) : e.title,
     note: e.type === 'task' ? (!isOpen(e) ? 'done' : dayOf(e) ? relDay(dayOf(e)) : 'no date')
@@ -286,7 +286,7 @@ document.addEventListener('change', (ev) => {
   else editorInput(ev.target, { leaving: true });
 });
 
-const FORMS = { habit: addHabit, github: connect, name: nameGiven, item: addItem };
+const FORMS = { habit: addHabit, github: connect, name: nameGiven, item: addItem, date: addDate };
 document.addEventListener('submit', (ev) => {
   const { form } = ev.target.dataset;
   if (!form) return;

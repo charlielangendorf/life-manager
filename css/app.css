@@ -35,7 +35,7 @@
 :root[data-theme=light] { color-scheme: light; }
 :root[data-theme=dark] { color-scheme: dark; }
 
-/* project colours */
+/* project colours; the first seven are handed out, the rest are there to choose */
 .k0 { --pc: light-dark(#a06a55, #c69481); }
 .k1 { --pc: light-dark(#64856a, #93b098); }
 .k2 { --pc: light-dark(#a65a74, #cf92a6); }
@@ -43,6 +43,11 @@
 .k4 { --pc: light-dark(#7d6da3, #ab9fcb); }
 .k5 { --pc: light-dark(#6a6e75, #b3b7bd); }
 .k6 { --pc: light-dark(#3d6b66, #7fb5ae); }
+.k7 { --pc: light-dark(#3f558c, #8ba3dc); }
+.k8 { --pc: light-dark(#8c3b34, #dd8478); }
+.k9 { --pc: light-dark(#b98f3a, #d8bd74); }
+.k10 { --pc: light-dark(#7a7a35, #b5b56c); }
+.k11 { --pc: light-dark(#5f4535, #a08672); }
 
 /* ---- basics ---- */
 
@@ -80,7 +85,7 @@ a.lnk { display: inline-flex; align-items: center; text-decoration: none; }
 .opts, .btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
 .btns { gap: 8px 16px; }
 .pdot { width: 10px; height: 10px; border-radius: 50%; background: var(--pc); flex: none; }
-h1 .pdot { display: inline-block; width: 18px; height: 18px; margin-inline-end: 11px; }
+.named .pdot { width: 18px; height: 18px; }
 h2 .pdot { margin-inline-end: 9px; }
 
 /* ---- sidebar ---- */
@@ -152,13 +157,18 @@ main { width: 100%; max-width: 800px; margin-inline: auto; padding: 44px 40px 60
 .hgrid .t span { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--acc); }
 .hgrid em { opacity: .5; font-style: normal; height: 44px; display: grid; place-items: center; }
 
-/* A year of days: a row for each month, a dot for each day. */
+/* A year of days, a dot for each: a column for every week. (On a phone, a row
+   for every month.) The page is as wide either way, so switching moves nothing. */
+main:has(.htop) { max-width: 1180px; }
 .htop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 20px; }
 .htop .seg { margin: 0; }
 .ycard { padding: 24px 0 20px; border-bottom: 1px solid var(--line); }
 .ycard h2 { margin: 0; overflow-wrap: anywhere; }
-.year { display: grid; grid-template-columns: 38px repeat(31, minmax(0, 1fr)); align-items: center; margin-top: 10px; }
-.year small { grid-column: 1; font-size: var(--small); color: var(--dim); }
+.year { display: grid; grid-template-columns: 38px repeat(53, minmax(0, 1fr)); align-items: center; margin-top: 8px; }
+.year small { grid-area: 1 / var(--w); width: 0; white-space: nowrap; font-size: var(--small); color: var(--dim); }
+.year .wd { grid-area: var(--r) / 1; line-height: 0; }
+.year .part { display: none; } /* no room before the next month's name */
+.year button { grid-area: var(--r) / var(--w); }
 .year button { aspect-ratio: 1; display: grid; place-items: center; }
 .year button::before { content: ''; width: 72%; aspect-ratio: 1; border-radius: 50%; background: var(--none); }
 .year .early::before { background: none; box-shadow: inset 0 0 0 1px var(--none); }
@@ -250,12 +260,21 @@ button.when:hover { color: var(--ink); }
 .seg { display: flex; gap: 20px; margin-top: 4px; }
 .seg :is(a, button) { min-height: 44px; color: var(--dim); display: flex; align-items: center; text-decoration: none; }
 .seg :is([aria-current], [aria-pressed=true]) { color: var(--ink); font-weight: 700; }
+nav.seg button { margin-inline-start: auto; color: var(--acc); }
 
 /* ---- a project's page ---- */
 
 main:has(.cols.two) { max-width: 1180px; }
 .ptop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 20px; }
 .ptop h1 { margin: 0; }
+.named { display: flex; align-items: center; }
+.named button { flex: none; width: 44px; height: 44px; margin-inline: -13px 1px; display: grid; place-items: center; border-radius: 50%; }
+.named button:hover { background: var(--field); }
+.hues { display: grid; grid-template-columns: repeat(6, 44px); justify-content: space-between; gap: 6px; margin: 14px 0 6px; max-width: 340px; }
+.hues button { height: 44px; display: grid; place-items: center; border-radius: 50%; }
+.hues .pdot { width: 28px; height: 28px; }
+.hues button:hover .pdot { box-shadow: 0 0 0 3px var(--bg), 0 0 0 4.5px var(--dim); }
+.hues [aria-pressed=true] .pdot, .hues [aria-pressed=true]:hover .pdot { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5.5px var(--ink); }
 .cols { margin-top: 6px; }
 .bk { padding-bottom: 14px; }
 .bk > .head { font: 700 17px/1.4 var(--body); margin: 8px 0 0; display: flex; align-items: center; gap: 9px; min-height: 44px; border-bottom: 1px solid var(--line); }
@@ -271,6 +290,10 @@ main:has(.cols.two) { max-width: 1180px; }
 .slim input { flex: 1; height: 44px; border: 0; padding: 0; background: none; outline: 0; }
 .slim:focus-within { box-shadow: inset 0 -1.5px var(--acc); }
 .slim input:focus { color: var(--ink); }
+.slim:has([type=date]) { flex-wrap: wrap; }
+#newdate { flex: 1 0 calc(100% - 36px); }
+.slim [type=date] { flex: none; margin-inline: 36px auto; }
+.slim:not(:focus-within):has(#newdate:placeholder-shown) :is([type=date], .lnk) { display: none; }
 
 .editbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--field); border-radius: var(--r); padding: 10px 16px; margin: 14px 0 10px; }
 .editbar .chip { background: var(--bg); }
@@ -288,6 +311,11 @@ main:has(.cols.two) { max-width: 1180px; }
 .moving .col:empty { border: 1.5px dashed var(--line); display: grid; place-items: center; color: var(--dim); font-size: var(--small); }
 .moving .col:empty::before { content: 'Drag a block here'; }
 .held { background: var(--field); outline: 2px dashed var(--acc); outline-offset: 2px; }
+#projs a { user-select: none; -webkit-user-drag: none; }
+.side .held { background: var(--side-on); outline-color: var(--thread); outline-offset: -2px; }
+.order .row { align-items: center; gap: 12px; padding-block: 0; min-height: 50px; }
+.order .pname { flex: 1; overflow-wrap: anywhere; }
+.order .grip { color: var(--dim); }
 html:has(.held) { cursor: grabbing; }
 @media (min-width: 1080px) {
   .cols.two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 0 52px; }
@@ -466,13 +494,16 @@ dialog h1 { margin: 6px 0; font: 700 26px/1.2 var(--body); }
   .hab i { width: 13px; height: 13px; }
   .hcard { grid-template-columns: minmax(0, 1fr); }
   .year { grid-template-columns: 30px repeat(31, minmax(0, 1fr)); row-gap: 7px; }
+  .year small, .year .part { display: block; grid-area: var(--m) / 1; }
+  .year .wd { display: none; }
+  .year button { grid-area: var(--m) / var(--d); }
   .year button::before { width: 82%; }
   .year .t::before { box-shadow: 0 0 0 1px var(--bg), 0 0 0 2.5px var(--ink); }
   .goal { padding-inline: 16px; }
   .jot { padding-inline: 22px; }
   .when, .pj { pointer-events: none; } /* small targets: the whole row opens instead */
   .mhead > span { order: 1; margin-inline-start: auto; }
-  :is(.ptop, .htop) h1 { width: 100%; } /* the search button is in that corner */
+  .named, .htop h1 { width: 100%; } /* the search button is in that corner */
   .updown { display: grid; }
   .tools .grip { display: none; }
   .tools { margin-inline-end: -13px; }

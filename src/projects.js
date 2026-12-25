@@ -5,10 +5,13 @@
 // blocks around on one device can't undo what was written on another.
 import { store } from './store.js';
 import { esc, cap, uid, plural } from './utils.js';
-import { projectNames, inProject, isPaper, slug } from './plan.js';
+import { projectNames, inProject, isPaper, moveTo, slug } from './plan.js';
+import { parseLine } from './parse.js';
+import { sortable } from './drag.js';
 import { arrange, shift, across, inOrder, takeLines } from './blocks.js';
 import {
-  $, actions, act, toast, openDialog, closeDialog, closeButton, projectHref, projectHere, currentProjects, entryOf, ensureProject, sectionsOf,
+  $, $$, ICON, actions, act, toast, openDialog, closeDialog, closeButton, projectClass, projectHref, projectHere, currentProjects,
+  orderOf, ORDER, HUES, entryOf, ensureProject, sectionsOf,
 } from './ui.js';
 
 let naming = null; // what the open dialog does with the name: { was, save }
@@ -50,9 +53,12 @@ function rename(from, to) {
     if (other && old) store.remove(old.id);
     else if (old) store.update(old.id, { title: to });
     else ensureProject(to);
+    if (orderOf().includes(slug(from))) keepOrder(orderOf().map((s) => (s === slug(from) ? slug(other || to) : s)));
   });
   location.hash = projectHref(other || to);
 }
+
+const hues = (name) => `<div class="hues" role="group" aria-label="Color">${HUES.map((label, n) => `<button type="button" class="k${n}" data-do="paint" data-k="${esc(name)}" data-n="${n}" aria-label="${label}" title="${label}" aria-pressed="${projectClass(name) === `k${n}`}"><span class="pdot"></span></button>`).join('')}</div>`;
 
 const withoutSection = (e) => {
   const { section, ...extra } = e.extra || {};
@@ -87,8 +93,17 @@ Object.assign(actions, {
       was: name,
       button: 'Done',
       save: (to) => rename(name, to),
-      more: `<p class="end"><button type="button" class="lnk late" data-do="deleteproject" data-k="${esc(name)}">Delete project</button></p><p class="sub">${n ? `${plural(n, 'item')} in it will be kept, without a project. ` : ''}${lost}</p>`,
+      more: `${hues(name)}<p class="end"><button type="button" class="lnk late" data-do="deleteproject" data-k="${esc(name)}">Delete project</button></p><p class="sub">${n ? `${plural(n, 'item')} in it will be kept, without a project. ` : ''}${lost}</p>`,
     });
+  },
+  recolor({ dataset }) {
+    openDialog(`<div class="dh"><h1>Color</h1>${closeButton}</div>${hues(dataset.k)}`);
+  },
+  paint(button) {
+    const { k, n } = button.dataset;
+    act('', () => setExtra(k, { color: Number(n) }));
+    if (naming) $$('.hues button').forEach((el) => el.setAttribute('aria-pressed', el === button)); // there's a name to edit too
+    else closeDialog();
   },
   deleteproject({ dataset }) {
     naming = null;
@@ -104,6 +119,48 @@ Object.assign(actions, {
     location.hash = '#/tasks';
   },
 });
+
+// ---- the order projects are listed in ----
+
+// It's one entry with the same id everywhere, so two devices can't end up with
+// an order each, and moving a project doesn't touch the project itself.
+function keepOrder(slugs) {
+  const list = [...new Set(slugs)];
+  if (store.get(ORDER)) store.update(ORDER, { extra: { list } });
+  else store.add({ id: ORDER, type: 'order', title: 'Order of projects', extra: { list } });
+}
+
+// `names` is what's on the screen; projects that aren't listed now go after.
+function reorder(names, said = '') {
+  if (names.join('\n') === currentProjects().join('\n')) return;
+  act(said, () => keepOrder([...names.map(slug), ...orderOf()]));
+}
+
+// In the sidebar a project is simply dragged up or down.
+sortable({
+  grab: '#projs > a',
+  item: 'a',
+  lists: '#projs',
+  link: true,
+  done: (el) => reorder($$('a', el.parentNode).map((a) => a.dataset.name), 'Project moved'),
+});
+// On a phone, or without a mouse, there's a list for it.
+const inDialog = () => reorder($$('.order li').map((li) => li.dataset.name));
+sortable({ grab: '.order .grip', item: 'li', lists: '.order', done: inDialog });
+document.addEventListener('keydown', (ev) => {
+  const li = ev.target.closest?.('.order .grip')?.closest('li');
+  const other = li && { ArrowUp: li.previousElementSibling, ArrowDown: li.nextElementSibling }[ev.key];
+  if (!li || !/^Arrow/.test(ev.key)) return;
+  ev.preventDefault();
+  if (!other) return;
+  // Moving the other one keeps the focus where it is.
+  if (ev.key === 'ArrowUp') li.after(other);
+  else li.before(other);
+  inDialog();
+});
+
+actions.orderprojects = () => openDialog(`<div class="dh"><h1>Reorder projects</h1>${closeButton}</div>
+  <ul class="order">${currentProjects().map((n) => `<li class="row" data-name="${esc(n)}"><span class="pdot ${projectClass(n)}"></span><span class="pname">${esc(n)}</span><button type="button" class="icon grip" aria-label="${esc(`Move ${n}. Drag it, or use the arrow keys`)}">${ICON.grip}</button></li>`).join('')}</ul>`);
 
 // ---- the blocks on a project's page ----
 
@@ -287,6 +344,25 @@ export function addItem(form) {
   const e = store.get(form.closest('[data-id]').dataset.id);
   input.value = '';
   act('', () => store.update(e.id, { extra: { ...e.extra, items: [...(e.extra.items || []), { id: uid(), title, done: false }] } }));
+}
+
+// A date of the project's own is an event in it, so it's on the calendar too.
+export function addDate() {
+  const [name, picked] = [$('#newdate'), $('#newday')];
+  const skip = new Set(['due', 'star', 'project', ...(picked.value ? ['date'] : [])]);
+  const found = parseLine(name.value, { skip });
+  const day = picked.value || found.date;
+  if (!found.title || !day) {
+    if (name.value.trim()) toast(found.title ? 'Pick a day for it too' : 'Give it a name too');
+    (found.title ? picked : name).focus();
+    return;
+  }
+  name.value = '';
+  picked.value = '';
+  act('', () => store.add({
+    type: 'event', title: cap(found.title), project: projectHere(), extra: found.repeat ? { recurrence: found.repeat } : {}, ...moveTo({ type: 'event' }, day, found.time),
+  }));
+  name.focus({ preventScroll: true });
 }
 
 // Put a task under a heading, or in a project: used when it's dropped there.

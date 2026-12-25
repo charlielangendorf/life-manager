@@ -15,8 +15,11 @@ goes on GitHub Pages as it is.
 - **Tasks**: the next 7 days, or everything by project. Drag
   something to another day, project or heading, or use the calendar button next to it
 - **Projects**: each has its own page, made of blocks: headings with tasks, notepads,
-  checklists, links and dates. **Edit** lets you add, drag, rename and remove them, or
-  copy another project's layout. The rest of the time there's nothing in the way
+  checklists, links and dates (its deadlines, plus any you add; those are on the
+  calendar too). **Edit** lets you add, drag, rename and remove blocks, or copy another
+  project's layout. The rest of the time there's nothing in the way. Drag projects in
+  the sidebar to reorder them, or press **Reorder** under Tasks. The dot by a project's
+  name changes its color
 - **Habits**: five weeks of each habit, or a whole year as dots: green for done, yellow
   for partly, grey for not done. Any past day can be filled in, and a
   missed day never resets anything
@@ -153,6 +156,7 @@ src/
   addbox.js      the add box
   projects.js    adding and renaming projects, and changing the blocks on their pages
   blocks.js      which column each block sits in, and what the Dates block lists
+  drag.js        dragging things into another order
   ui.js          dialog, undo, rows
   editor.js      one editor for every kind of thing
   views/         what each page shows

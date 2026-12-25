@@ -1,9 +1,9 @@
 // Each habit as five weeks of days, or as a year of dots. Any past day can be
 // marked as done, partly done or not done.
 import { store, loadSettings, saveSettings } from '../store.js';
-import { esc, cap, todayKey, addDays, addMonths, startOfWeek, fmt, fullDay } from '../utils.js';
+import { esc, cap, todayKey, addDays, addMonths, parseDay, startOfWeek, fmt, fullDay } from '../utils.js';
 import { markOf, pressed, progress, setMark, nextMark, yearRows, startOf, weeklyTarget } from '../habits.js';
-import { $, actions, act, openDialog, closeDialog, closeButton } from '../ui.js';
+import { $, wide, actions, act, openDialog, closeDialog, closeButton } from '../ui.js';
 
 const MARKS = [['done', 'Done'], ['partly', 'Partly'], ['', 'Not done']];
 const isYear = () => loadSettings().habits === 'year';
@@ -34,14 +34,21 @@ function year(h) {
   const list = yearRows(today);
   const marks = list.flatMap((r) => r.days).map((d) => markOf(h, d));
   const n = (mark) => marks.filter((m) => m === mark).length;
+  // Where each dot goes: on a wide screen a column for every week (--w) and a
+  // row for every weekday (--r), on a phone a row for every month (--m).
+  const before = parseDay(list[0].days[0]).getDay();
+  let n365 = before;
   // Only today's dot is a stop for the Tab key; the arrow keys reach the rest.
-  const dot = (d) => {
+  const dot = (d, m) => {
     const mark = markOf(h, d);
-    return `<button type="button" class="${mark} ${d === today ? 't' : ''} ${!mark && d < start ? 'early' : ''}" style="grid-column:${Number(d.slice(8)) + 1}" data-do="markday" data-day="${d}" ${d === today ? '' : 'tabindex="-1"'} title="${fullDay(d)}" aria-label="${fullDay(d)}, ${nameOf(mark).toLowerCase()}"></button>`;
+    const at = `--w:${Math.floor(n365 / 7) + 2};--r:${(n365 % 7) + 2};--m:${m + 1};--d:${Number(d.slice(8)) + 1}`;
+    n365 += 1;
+    return `<button type="button" class="${mark} ${d === today ? 't' : ''} ${!mark && d < start ? 'early' : ''}" style="${at}" data-do="markday" data-day="${d}" ${d === today ? '' : 'tabindex="-1"'} title="${fullDay(d)}" aria-label="${fullDay(d)}, ${nameOf(mark).toLowerCase()}"></button>`;
   };
   return `<section class="ycard" data-id="${esc(h.id)}"><div class="th"><h2>${esc(h.title)}</h2>${editButton(h)}</div>
     <p class="sub">${esc([h.extra?.cue && cap(h.extra.cue), count(h), `${n('done')} done and ${n('partly')} partly in a year`].filter(Boolean).join(', '))}</p>
-    <div class="year" role="group" aria-label="${esc(h.title)}, the last 365 days">${list.map((r) => `<small aria-hidden="true">${fmt(`${r.month}-01`, { month: 'short' })}</small>${r.days.map(dot).join('')}`).join('')}</div></section>`;
+    <div class="year" role="group" aria-label="${esc(h.title)}, the last 365 days">${['Mon', 'Wed', 'Fri'].map((d, i) => `<small class="wd" style="--r:${i * 2 + 3}" aria-hidden="true">${d}</small>`).join('')}
+    ${list.map((r, m) => `<small class="${m || r.days.length > 20 ? '' : 'part'}" style="--w:${Math.floor(n365 / 7) + 2};--m:${m + 1}" aria-hidden="true">${fmt(`${r.month}-01`, { month: 'short' })}</small>${r.days.map((d) => dot(d, m)).join('')}`).join('')}</div></section>`;
 }
 
 export function habits() {
@@ -100,8 +107,9 @@ document.addEventListener('keydown', (ev) => {
   const dot = ev.target.closest?.('.year button');
   if (!dot || ev.metaKey || ev.ctrlKey || ev.altKey) return;
   const { day } = dot.dataset;
-  const to = { ArrowLeft: () => addDays(day, -1), ArrowRight: () => addDays(day, 1), ArrowUp: () => addMonths(day, -1), ArrowDown: () => addMonths(day, 1) }[ev.key]?.();
-  if (!to) return;
+  const step = { ArrowLeft: [-7, -1], ArrowRight: [7, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[ev.key];
+  if (!step) return;
+  const to = wide.matches ? addDays(day, step[0]) : step[1] ? addDays(day, step[1]) : addMonths(day, step[0]);
   ev.preventDefault();
   $(`[data-day="${to}"]`, dot.parentNode)?.focus();
 });
