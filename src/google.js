@@ -43,7 +43,7 @@ function index() {
     const cal = doc.calendars[x.in || 0] || {};
     // The same shape as the planner's own events, so they sort together.
     const e = {
-      type: 'event', title: x.title, date, dueDate: last > first ? last : null, google: { end, where: x.where || '', cal },
+      type: 'event', title: x.title, date, dueDate: last > first ? last : null, google: { at: x.start, end, where: x.where || '', cal },
     };
     for (let day = first; day <= last; day = addDays(day, 1)) {
       if (!days.has(day)) days.set(day, []);
@@ -56,6 +56,9 @@ export function googleOn(day) {
   if (!days) index();
   return days.get(day) || [];
 }
+
+// How many times something with this name is on the same calendar.
+export const googleTimes = (e) => (doc?.events || []).filter((x) => x.title === e.title && doc.calendars[x.in || 0] === e.google.cal).length;
 
 // The next time each event matching `q` comes up, for search.
 export function findGoogle(q, today) {

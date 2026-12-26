@@ -96,11 +96,13 @@ export function parseLine(raw, { today = todayKey(), skip = new Set() } = {}) {
   return found;
 }
 
-// "Rent 1,450 on the 1st" → { title, amount, dueDay }
-export function parseBill(raw) {
+// "Visa 820 due the 15th" → { title, amount, dueDay }; dueDay is null if it
+// doesn't say.
+export function parseMoney(raw) {
   let text = ` ${raw} `;
-  let dueDay = 1;
-  const due = text.match(/\s(?:due\s+)?(?:on\s+)?(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)(?=\s)/i);
+  let dueDay = null;
+  const due = text.match(/\s(?:due\s+)?(?:on\s+)?(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)(?=\s)/i)
+    || text.match(/\sdue\s+(?:on\s+)?(?:the\s+)?(\d{1,2})(?=\s)/i);
   if (due && due[1] >= 1 && due[1] <= 31) {
     dueDay = Number(due[1]);
     text = text.replace(due[0], ' ');
@@ -108,4 +110,10 @@ export function parseBill(raw) {
   const cost = text.match(/\s\$?(\d[\d,]*(?:\.\d+)?)(?=\s)/);
   if (cost) text = text.replace(cost[0], ' ');
   return { title: text.replace(/\s+/g, ' ').trim(), amount: cost ? toNumber(cost[1]) : 0, dueDay };
+}
+
+// "Rent 1,450 on the 1st"; a bill is due on the 1st unless it says.
+export function parseBill(raw) {
+  const found = parseMoney(raw);
+  return { ...found, dueDay: found.dueDay || 1 };
 }

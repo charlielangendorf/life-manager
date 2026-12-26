@@ -6,6 +6,7 @@ import { esc, cap, clock, pad, relDay, shortDay, plural, timeOf, todayKey, addDa
 import { repeatLabel } from './models.js';
 import { dayOf, whenOf, deadlineOf, doneDay, isOpen, isPast, isStar, spanOf, itemsOn, byTime, projectNames, slug, inProject, inPlace } from './plan.js';
 import { googleOn, calendars } from './google.js';
+import { colorOf } from './colors.js';
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -62,7 +63,7 @@ export function undo(step = history.at(-1)) {
   if (i === -1) return;
   history.splice(i, 1);
   hideToast();
-  if (document.activeElement?.dataset.save) document.activeElement.blur(); // or its text would go back in
+  if (document.activeElement?.matches('[data-save], [data-change]')) document.activeElement.blur(); // or its text would go back in
   store.revert(step);
 }
 
@@ -161,6 +162,13 @@ export function currentProjects() {
     .filter((name) => entryOf(name) || store.entities.some((e) => inProject(e, name) && (doneDay(e) >= recent || (isOpen(e) && !isPast(e))))), orderOf());
 }
 
+// The class for a color picked for one event, if there is one.
+export function tintClass(p) {
+  const n = p.e.type === 'event' ? colorOf(p) : null;
+  return HUES[n] ? `k${n}` : '';
+}
+const eventIcon = (p) => `<span class="dot ${tintClass(p) && `tinted ${tintClass(p)}`}">${ICON.calendar}</span>`;
+
 const projectTag = (e) => (e.project
   ? `<a class="pj ${projectClass(e.project)}" href="${esc(projectHref(e.project))}">${esc(e.project)}</a>` : '');
 
@@ -200,7 +208,8 @@ export function row(e, { day = '', start, ghost = false, tag = true, due = false
   const title = esc(e.title);
   const movable = open && !ghost;
   let box = `<button type="button" class="box ${isStar(e) ? 'star' : ''}" data-do="check" aria-pressed="${!open}" aria-label="Cross off ${title}${isStar(e) ? ', important' : ''}"></button>`;
-  if (event || ghost) box = `<span class="dot">${event ? ICON.calendar : ICON.repeat}</span>`;
+  if (event) box = eventIcon({ e, start: start || dayOf(e) });
+  else if (ghost) box = `<span class="dot">${ICON.repeat}</span>`;
   let under = '';
   if (when) {
     under = movable
@@ -216,12 +225,10 @@ export function row(e, { day = '', start, ghost = false, tag = true, due = false
 
 export const rows = (list, options = {}) => (list.length ? `<ul>${list.map((e) => row(e, options)).join('')}</ul>` : '');
 
-// An event from Google Calendar. It can't be changed here, so tapping it opens
-// that day over there.
+// An event from Google Calendar. Tapping it shows it in full, with its color and
+// a link to that day over there, the only place the rest of it can be changed.
 export const googleLink = (day) => `https://calendar.google.com/calendar/r/day/${day.replace(/-0?/g, '/')}`;
-const googleTitle = (e, day, cls = '') => (e.google.cal.google
-  ? `<a class="${cls}" href="${googleLink(day)}" target="_blank" rel="noopener" aria-label="${esc(e.title)}, open in Google Calendar">${esc(e.title)}</a>`
-  : `<span class="${cls}">${esc(e.title)}</span>`);
+export const googleDoes = (e, day) => `data-do="gevent" data-day="${day}" data-k="${googleOn(day).findIndex((g) => g.e === e)}"`;
 
 export function googleTime(e, { day, start }) {
   const { end } = e.google;
@@ -237,7 +244,7 @@ function googleRow(e, { day, start }) {
   const when = googleTime(e, { day, start });
   const now = new Date();
   const over = end <= `${todayKey()}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
-  return `<li class="row gcal ${over ? 'ghost' : ''}"><span class="dot">${ICON.calendar}</span><div class="what">${googleTitle(e, day, 'ttl')}<span class="when">${esc([when, where].filter(Boolean).join(', '))}</span></div>
+  return `<li class="row ${over ? 'ghost' : ''}" ${googleDoes(e, day)}>${eventIcon({ e, start })}<div class="what"><button type="button" class="ttl" ${googleDoes(e, day)}>${esc(e.title)}</button><span class="when">${esc([when, where].filter(Boolean).join(', '))}</span></div>
     ${calendars().length > 1 ? `<span class="aside">${esc(cal.name)}</span>` : ''}</li>`;
 }
 
@@ -250,7 +257,7 @@ export const dayRows = (day) => {
   const list = onDay(day).filter((p) => !finished(p));
   const whole = list.filter((p) => p.e.google && !timeOf(p.e.date));
   const rest = list.filter((p) => !whole.includes(p));
-  return (whole.length ? `<p class="whole">All day: ${whole.map((p) => googleTitle(p.e, day)).join(', ')}</p>` : '')
+  return (whole.length ? `<p class="whole">All day: ${whole.map((p) => `<button type="button" ${googleDoes(p.e, day)}>${esc(p.e.title)}</button>`).join(', ')}</p>` : '')
     + (rest.length ? `<ul>${rest.map((p) => (p.e.google ? googleRow(p.e, p) : row(p.e, p))).join('')}</ul>` : '');
 };
 

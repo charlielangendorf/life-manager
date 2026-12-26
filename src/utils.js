@@ -93,6 +93,8 @@ export function money(n) {
   return v.toLocaleString('en-US', { minimumFractionDigits: v % 1 ? 2 : 0 });
 }
 
+export const dollars = (n) => `${n < 0 ? '−' : ''}$${money(Math.abs(n))}`;
+
 export function toNumber(text) {
   const n = parseFloat(String(text ?? '').replace(/[$,\s]/g, ''));
   return Number.isFinite(n) ? n : 0;

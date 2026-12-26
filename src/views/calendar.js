@@ -6,8 +6,9 @@ import { loadSettings, saveSettings } from '../store.js';
 import { esc, todayKey, addDays, addMonths, startOfWeek, parseDay, fmt, fullDay, clock, plural, timeOf } from '../utils.js';
 import { whenOf } from '../plan.js';
 import {
-  $, ICON, wide, route, actions, onDay, dayRows, doneOn, addPlus, addSpot, finished, projectClass, googleTime, googleLink, openDialog, closeButton,
+  $, ICON, wide, route, actions, onDay, dayRows, doneOn, addPlus, addSpot, finished, projectClass, tintClass, googleTime, googleLink, googleDoes, openDialog, closeButton,
 } from '../ui.js';
+import { tintPicker } from '../tint.js';
 
 const FITS = 4; // lines in one day of the month
 
@@ -17,8 +18,11 @@ const show = (day) => Object.assign(calendar, { day, month: day.slice(0, 7) });
 const isWeek = () => wide.matches && loadSettings().calendar === 'week';
 const left = (day) => onDay(day).filter((p) => !finished(p));
 
-// Google's calendars each get a colour; the planner's own things keep their project's.
-const tone = ({ e }) => {
+// Google's calendars each get a colour and the planner's own things have their
+// project's, unless one was picked for the event itself.
+const tone = (p) => {
+  const { e } = p;
+  if (tintClass(p)) return tintClass(p);
   if (e.google) return `g${Math.max(0, calendars().indexOf(e.google.cal)) % 4}`;
   return e.project ? projectClass(e.project) : '';
 };
@@ -29,9 +33,9 @@ function chip(p, { time = '', style = '', tall = false } = {}) {
   const mine = !e.google;
   const does = mine
     ? `data-do="open" data-id="${esc(e.id)}" ${ghost ? '' : 'draggable="true"'}`
-    : `data-do="gevent" data-day="${day}" data-k="${googleOn(day).findIndex((g) => g.e === e)}"`;
+    : googleDoes(e, day);
   const mark = due ? ICON.flag : (mine && e.type === 'task' && '<i></i>') || '';
-  return `<button type="button" class="ev ${tone(p)} ${mine ? e.type : 'google'} ${ghost ? 'ghost' : ''} ${tall ? 'tall' : ''}" ${does} ${style ? `style="${style}"` : ''} title="${esc(e.title)}">${mark}<span class="ttl">${esc(e.title)}</span>${time ? `<small>${time}</small>` : ''}</button>`;
+  return `<button type="button" class="ev ${tone(p)} ${tintClass(p) && 'picked'} ${mine ? e.type : 'google'} ${ghost ? 'ghost' : ''} ${tall ? 'tall' : ''}" ${does} ${style ? `style="${style}"` : ''} title="${esc(e.title)}">${mark}<span class="ttl">${esc(e.title)}</span>${time ? `<small>${time}</small>` : ''}</button>`;
 }
 
 const startTime = (p) => (p.start === p.day && !p.due ? timeOf(whenOf(p.e)) : '');
@@ -146,14 +150,14 @@ Object.assign(actions, {
     saveSettings({ calendar: el.dataset.k });
     actions.redraw();
   },
-  // A Google event in full. It can only be changed over there.
+  // A Google event in full. Only its color can be changed here.
   gevent(el) {
     const p = googleOn(el.dataset.day)[el.dataset.k];
     if (!p) return;
     const { where, cal } = p.e.google;
     openDialog(`<div class="dh"><h1>${esc(p.e.title)}</h1>${closeButton}</div>
       <p>${fmt(p.day, { weekday: 'long', month: 'long', day: 'numeric' })}<br>${esc(googleTime(p.e, p))}</p>${where ? `<p>${esc(where)}</p>` : ''}
-      ${cal.name ? `<p class="sub">${esc(cal.name)}</p>` : ''}${cal.google ? `<a class="lnk" href="${googleLink(p.day)}" target="_blank" rel="noopener">Open in Google Calendar</a>` : ''}`);
+      ${cal.name ? `<p class="sub">${esc(cal.name)}</p>` : ''}${tintPicker(p)}${cal.google ? `<a class="lnk" href="${googleLink(p.day)}" target="_blank" rel="noopener">Open in Google Calendar</a>` : ''}`);
   },
 });
 

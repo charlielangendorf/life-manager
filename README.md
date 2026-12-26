@@ -11,7 +11,8 @@ goes on GitHub Pages as it is.
 
 - **Today**: habits to tick, the day's tasks and events, and a journal box
 - **Calendar**: a month or a week, with tasks and Google Calendar events together. On a
-  phone it's a month with the chosen day listed underneath
+  phone it's a month with the chosen day listed underneath. Open an event to give it a
+  color, just that once or every time it repeats
 - **Tasks**: the next 7 days, or everything by project. Drag
   something to another day, project or heading, or use the calendar button next to it
 - **Projects**: each has its own page, made of blocks: headings with tasks, notepads,
@@ -23,8 +24,11 @@ goes on GitHub Pages as it is.
 - **Habits**: five weeks of each habit, or a whole year as dots: green for done, yellow
   for partly, grey for not done. Any past day can be filled in, and a
   missed day never resets anything
-- **Notebook**: week in review, journal, goals with steps, reading, links, money
-  (bills, what you have, budget), people and trips. Pages you don't use stay hidden
+- **Notebook**: week in review, journal, goals with steps, reading, links, money, people
+  and trips. Pages you don't use stay hidden
+- **Money**: what's in your accounts, what you owe on credit cards and what that leaves,
+  bills in the order they're due, and a budget. Type over an underlined number to change
+  it, or press a **+** and type a line like `Visa 820 due the 15th` or `Groceries 42.50`
 
 A few things that work everywhere:
 
@@ -164,6 +168,8 @@ src/
   github.js      sync
   google.js      events copied from Google Calendar
   daygrid.js     where things go in the calendar's week
+  colors.js      colors picked for events; tint.js is what they're picked from
+  money.js       sums and due dates for the money page
   plan.js        what's on a day, what's late, projects
   parse.js       reading the add line
   models.js      the shape above, and repeats

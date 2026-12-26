@@ -3,9 +3,10 @@
 // never loses anything. A whole visit to the editor undoes as one step.
 import { store, undoStep } from './store.js';
 import { createEntity, repeatLabel } from './models.js';
-import { esc, uid, todayKey, timeOf, addDays, weekend, nextMonday, startOfWeek, fmt, toNumber } from './utils.js';
-import { dayOf, whenOf, deadlineOf, moveTo, projectNames, matchProject, slug } from './plan.js';
+import { esc, uid, todayKey, timeOf, addDays, weekend, nextMonday, startOfWeek, fmt, pad, toNumber } from './utils.js';
+import { dayOf, whenOf, deadlineOf, moveTo, occurrenceOn, projectNames, matchProject, slug } from './plan.js';
 import { $, $$, ICON, actions, act, remember, openDialog, closeDialog, closeButton, sectionsOf, tasksTitle } from './ui.js';
+import { tintPicker } from './tint.js';
 
 // ---- ways to read and write a value ----
 
@@ -124,6 +125,19 @@ const steps = (key, label, add, more = []) => list(key, label, add, [
   { key: 'done', type: 'checkbox', name: 'Done' }, { key: 'title', type: 'text', name: label }, ...more,
 ]);
 
+const dayNumber = (v) => Math.min(31, Math.max(1, Math.round(v) || 1));
+
+// Accounts and credit cards are one list; each gets its own part of the panel.
+const balances = (id, label, add, owed, more = []) => ({
+  ...list(id, label, add, [{ key: 'name', type: 'text', name: 'Name' }, { key: 'amount', type: 'number', name: owed ? 'Owed' : 'Amount' }, ...more]),
+  get: (e) => (e.extra?.accounts || []).filter((a) => Boolean(a.owed) === owed),
+  set(e, v) {
+    const others = (e.extra?.accounts || []).filter((a) => Boolean(a.owed) !== owed);
+    const cards = () => v.map((a) => ({ ...a, owed: true, dueDay: a.dueDay ? dayNumber(a.dueDay) : null }));
+    return { extra: { ...e.extra, accounts: owed ? [...others, ...cards()] : [...v, ...others] } };
+  },
+});
+
 const weekTitle = (day) => `Weekly review — week of ${fmt(startOfWeek(day), { month: 'short', day: 'numeric' })}`;
 const dayTitle = (day) => `Journal — ${fmt(day, { month: 'short', day: 'numeric' })}`;
 const review = (key, label) => ({
@@ -142,7 +156,7 @@ const FIELDS = {
     GOAL, steps('subtasks', 'Subtasks', 'Add a subtask'), NOTES, KIND],
   event: () => [TITLE, { type: 'moves' }, ...WHEN,
     { id: 'end', label: 'Last day', type: 'date', get: (e) => (e.dueDate || '').slice(0, 10), set: (e, v) => ({ dueDate: v && dayOf(e) && v > dayOf(e) ? v : null }) },
-    PROJECT, SECTION, REPEAT, NOTES, KIND],
+    PROJECT, SECTION, REPEAT, { type: 'tint', when: dayOf }, NOTES, KIND],
   habit: () => [TITLE,
     { id: 'cue', label: 'When', type: 'text', hint: 'after breakfast', ...extra('cue') },
     {
@@ -185,10 +199,20 @@ const FIELDS = {
   checklist: () => [TITLE, steps('items', 'Items', 'Add an item')],
   bill: () => [TITLE,
     { id: 'amount', label: 'Amount', type: 'number', ...extra('amount') },
-    { id: 'cadence', label: 'Paid', type: 'select', options: () => [['monthly', 'Every month'], ['yearly', 'Every year']], ...extra('cadence') },
-    { id: 'dueDay', label: 'Due day', type: 'number', get: (e) => e.extra?.dueDay || 1, set: (e, v) => ({ extra: { ...e.extra, dueDay: Math.min(31, Math.max(1, Math.round(v) || 1)) } }) }],
+    { id: 'cadence', label: 'Paid', type: 'select', options: () => [['monthly', 'Every month'], ['yearly', 'Every year']], redraw: true, ...extra('cadence') },
+    {
+      id: 'dueMonth',
+      label: 'Due month',
+      type: 'select',
+      when: (e) => e.extra?.cadence === 'yearly',
+      options: () => [['', 'Not set'], ...Array.from({ length: 12 }, (_, n) => [String(n + 1), fmt(`2026-${pad(n + 1)}-01`, { month: 'long' })])],
+      get: (e) => String(e.extra?.dueMonth || ''),
+      set: (e, v) => withExtra(e, 'dueMonth', Number(v)),
+    },
+    { id: 'dueDay', label: 'Due day', type: 'number', get: (e) => e.extra?.dueDay || 1, set: (e, v) => ({ extra: { ...e.extra, dueDay: dayNumber(v) } }) }],
   networth: () => [{ id: 'day', label: 'Date', type: 'date', get: (e) => e.date, set: (e, v) => (v ? { date: v, title: `Net worth ${v}` } : {}) },
-    list('accounts', 'Accounts', 'Add an account', [{ key: 'name', type: 'text', name: 'Account' }, { key: 'amount', type: 'number', name: 'Amount' }])],
+    balances('accounts', 'Accounts', 'Add an account', false),
+    balances('cards', 'Credit cards', 'Add a credit card', true, [{ key: 'dueDay', type: 'number', name: 'Due day' }])],
   budget: () => [list('lines', 'Categories', 'Add a category', [
     { key: 'category', type: 'text', name: 'Category' }, { key: 'planned', type: 'number', name: 'Planned' }, { key: 'actual', type: 'number', name: 'Spent' }])],
 };
@@ -196,7 +220,7 @@ const FIELDS = {
 export const READING = { todo: 'To read', 'in-progress': 'Reading', done: 'Finished' };
 
 const NAMES = {
-  networth: () => 'What you have',
+  networth: () => 'Accounts and cards',
   budget: (e) => `Budget for ${fmt(`${e.extra.month}-01`, { month: 'long', year: 'numeric' })}`,
   journal: (e) => (e.extra?.kind === 'weekly-review' ? 'Week in review' : 'Journal'),
 };
@@ -217,17 +241,21 @@ const cell = (col, item) => {
   const v = item[col.key];
   if (col.type === 'checkbox') return `<input type="checkbox" data-col="${col.key}" aria-label="${esc(col.name)}" ${v ? 'checked' : ''}>`;
   const kind = col.type === 'date' ? 'type="date"' : col.type === 'number' ? 'inputmode="decimal"' : '';
-  return `<input ${kind} data-col="${col.key}" class="c-${col.type}" aria-label="${esc(col.name)}" placeholder="${esc(col.name)}" value="${esc(col.type === 'number' && !v ? '' : v)}">`;
+  return `<input ${kind} data-col="${col.key}" class="c-${col.type}" aria-label="${esc(col.name)}" placeholder="${col.type === 'number' ? '0' : esc(col.name)}" value="${esc(col.type === 'number' && !v ? '' : v)}">`;
 };
 const lineRow = (f, item) => `<div class="line" data-line="${esc(item.id || uid())}">${f.cols.map((c) => cell(c, item)).join('')}<button type="button" class="icon" data-do="cutline" aria-label="Remove">${ICON.close}</button></div>`;
+
+// With two numbers in a line, it has to say which is which.
+const caps = (f) => (f.cols.filter((c) => c.type === 'number').length > 1 ? `<div class="line caps" aria-hidden="true">${f.cols.map((c) => `<span class="c-${c.type}">${c.name}</span>`).join('')}<span class="icon"></span></div>` : '');
 
 function fieldHtml(f, e) {
   const id = `e-${f.id}`;
   const value = f.get?.(e);
   if (f.type === 'moves') return moveChips(e);
+  if (f.type === 'tint') return tintPicker({ e, start: occurrenceOn(e, openedFrom) || dayOf(e) });
   if (f.type === 'title') return `<label class="sr" for="${id}">Name</label><textarea class="big" id="${id}" data-field="title" rows="1">${esc(value)}</textarea>`;
   if (f.type === 'area') return `<div class="stack"><label for="${id}">${f.label}</label><textarea id="${id}" data-field="${f.id}" rows="${f.tall ? 9 : 4}">${esc(value)}</textarea></div>`;
-  if (f.type === 'list') return `<fieldset class="stack" data-list="${f.id}"><legend>${f.label}</legend><div class="lines">${value.map((x) => lineRow(f, x)).join('')}</div><button type="button" class="lnk" data-do="addline">${f.add}</button></fieldset>`;
+  if (f.type === 'list') return `<fieldset class="stack" data-list="${f.id}"><legend>${f.label}</legend>${caps(f)}<div class="lines">${value.map((x) => lineRow(f, x)).join('')}</div><button type="button" class="lnk" data-do="addline">${f.add}</button></fieldset>`;
   let input = `<input id="${id}" data-field="${f.id}" ${f.type === 'number' ? 'inputmode="decimal"' : ''} type="${['date', 'time', 'checkbox'].includes(f.type) ? f.type : 'text'}" placeholder="${esc(f.hint || '')}" ${f.type === 'project' ? 'list="projects"' : ''} ${f.type === 'checkbox' ? (value ? 'checked' : '') : `value="${esc(value)}"`}>`;
   if (f.type === 'select') input = `<select id="${id}" data-field="${f.id}">${f.options(e).map(([v, label]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select>`;
   // A time sits on the same line as its date.
@@ -242,7 +270,10 @@ let now = null; // { id } once saved, or { draft } until there's something to ke
 const touched = new Set(); // fields typed in since it opened
 const current = () => (now?.draft || store.get(now?.id));
 
-export function openEditor(entity) {
+let openedFrom = ''; // the day it was opened from, for one that repeats
+
+export function openEditor(entity, day = '') {
+  openedFrom = day;
   start({ id: entity.id, before: structuredClone(entity) }, entity);
 }
 
@@ -262,7 +293,7 @@ function start(state, e) {
   touched.clear();
 }
 
-const body = (e) => `${fieldsOf(e).filter((f) => !f.joined).map((f) => fieldHtml(f, e)).join('')}<p class="end"><button type="button" class="lnk late" data-do="delete">Delete</button></p>`;
+const body = (e) => `${fieldsOf(e).filter((f) => !f.joined).map((f) => fieldHtml(f, e)).join('')}<p class="end"><button type="button" class="lnk late" data-do="delete">${kindOf(e) === 'networth' ? 'Delete this day’s numbers' : 'Delete'}</button></p>`;
 
 function finish() {
   if (!now) return;
@@ -284,7 +315,7 @@ function finish() {
 function readField(f) {
   if (f.type === 'list') {
     const old = new Map(f.get(current()).map((x) => [x.id, x]));
-    return $$(`[data-list="${f.id}"] .line`).map((line) => {
+    return $$(`[data-list="${f.id}"] .lines .line`).map((line) => {
       const item = { ...old.get(line.dataset.line), id: line.dataset.line };
       for (const col of f.cols) {
         const el = $(`[data-col="${col.key}"]`, line);
@@ -344,8 +375,10 @@ function showOthers(except) {
     if (f.type === 'checkbox') el.checked = f.get(e);
     else if (['date', 'time', 'select'].includes(f.type)) el.value = f.get(e);
   }
-  const chips = $('#editor .opts');
+  const chips = $('#editor > .opts');
   if (chips) chips.outerHTML = moveChips(e);
+  const tint = $('#editor .tint');
+  if (tint && (!except || except.matches('#e-date, #e-repeat'))) tint.outerHTML = fieldHtml({ type: 'tint' }, e);
 }
 
 export function editorInput(el, { leaving = false } = {}) {

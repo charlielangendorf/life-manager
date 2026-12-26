@@ -236,4 +236,52 @@ assert.deepEqual(takeLines(jotted, jotted.length), { names: ['Last'], text: 'Fir
 assert.deepEqual(takeLines('\nx', 0), { names: [], text: 'x', at: 0 });
 assert.deepEqual(takeLines('3 eggs', 2), { names: ['3 eggs'], text: '', at: 0 });
 
+// ---- money ----
+const m = await import('../src/money.js');
+const { parseMoney } = await import('../src/parse.js');
+assert.deepEqual(parseMoney('Visa 820 due the 15th'), { title: 'Visa', amount: 820, dueDay: 15 });
+assert.deepEqual(parseMoney('Visa 820.55 due 5'), { title: 'Visa', amount: 820.55, dueDay: 5 });
+assert.deepEqual(parseMoney('Groceries $42.50'), { title: 'Groceries', amount: 42.5, dueDay: null });
+assert.equal(u.dollars(1234.5), '$1,234.50');
+assert.equal(u.dollars(-20), '−$20');
+
+const checking = { name: 'Checking', amount: 500 };
+const visa = { name: 'Visa', amount: 120.5, owed: true, dueDay: 15 };
+assert.deepEqual(m.standing([checking, visa]), { have: 500, owe: 120.5, left: 379.5 });
+assert.deepEqual(m.standing(), { have: 0, owe: 0, left: 0 });
+const onDays = (...lists) => lists.map((accounts, n) => ({ n, extra: { accounts } }));
+assert.deepEqual(m.comparable(onDays([checking, visa], [checking, visa], [checking])).map((d) => d.n), [1, 0]); // not the day before cards
+assert.deepEqual(m.comparable(onDays([checking], [checking])).map((d) => d.n), [1, 0]);
+assert.deepEqual(m.comparable([]), []);
+
+assert.equal(m.nextDue(15, '2026-12-15'), '2026-12-15');
+assert.equal(m.nextDue(14, '2026-12-15'), '2027-01-14');
+assert.equal(m.nextDue(31, '2027-02-10'), '2027-02-28');
+assert.equal(m.nextDue(31, '2027-01-31'), '2027-01-31');
+assert.equal(m.nextDue(9, '2026-12-25', 3), '2027-03-09'); // once a year
+assert.equal(m.nextDue(9, '2026-03-09', 3), '2026-03-09');
+assert.equal(m.nextDue(29, '2027-03-01', 2), '2028-02-29');
+assert.equal(m.perMonth([{ extra: { amount: 100, cadence: 'monthly' } }, { extra: { amount: 120, cadence: 'yearly' } }]), 110);
+const cats = [{ category: 'Eating out', planned: 100, actual: 130 }, { category: 'Eat', planned: 50, actual: 10 }, { category: 'Gifts' }];
+assert.deepEqual(m.spending(cats), { plan: 150, spent: 140, left: 10 });
+assert.deepEqual(['eat', 'eating', 'GIFTS', 'books'].map((n) => m.matchLine(cats, n)), [1, 0, 2, -1]);
+
+// ---- colors picked for events ----
+const { pickColor, colorOf, savePicks, picks } = await import('../src/colors.js');
+const lecture = (at) => ({ start: at.slice(0, 10), e: { type: 'event', title: 'Lecture', google: { at, cal: { name: 'School' } } } });
+const [mon, tue] = [lecture(`${u.addDays(T, 5)}T14:00Z`), lecture(`${u.addDays(T, 6)}T14:00Z`)];
+const tinted = (list) => {
+  savePicks(list);
+  return [colorOf(mon), colorOf(tue)];
+};
+assert.deepEqual([colorOf(mon), picks()], [null, {}]);
+assert.deepEqual(tinted(pickColor({}, mon, 3, true)), [3, 3]);                                // every time
+assert.deepEqual(tinted(pickColor({}, mon, 0, false)), [0, null]);                            // only this one
+assert.deepEqual(tinted(pickColor(pickColor({}, mon, 3, true), tue, 5, false)), [3, 5]);      // one that differs from the rest
+assert.deepEqual(tinted(pickColor(pickColor({}, tue, 5, false), mon, 3, true)), [3, 3]);      // "every time" takes in that one too
+assert.deepEqual(tinted(pickColor(pickColor(pickColor({}, mon, 3, true), tue, 5, false), tue, null, false)), [3, 3]);
+assert.deepEqual(pickColor(pickColor({}, mon, 3, true), mon, null, true), {});                // the usual color again
+assert.deepEqual(pickColor({}, { e: { id: 'e9' }, start: T }, 2, true), { e9: { all: 2 } });  // the planner's own go by id
+assert.equal(store.fileForEntity(store.get('event-colors')), 'projects.json');
+
 console.log('All smoke tests passed.');

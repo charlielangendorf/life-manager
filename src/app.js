@@ -17,6 +17,7 @@ import { project, stopEditing } from './views/project.js';
 import { calendarPage, calendar, moveNow } from './views/calendar.js';
 import { habits, addHabit } from './views/habits.js';
 import { notebook, pageList, pageOf, addToPage, saveText } from './views/notebook.js';
+import { closeMoneyAdd } from './views/money.js';
 import { settings, connect, importFile } from './views/settings.js';
 
 const PAGES = { today, upcoming, calendar: calendarPage, tasks: byProject, project, habits, notebook, settings };
@@ -102,6 +103,7 @@ function go() {
     return;
   }
   stopEditing();
+  closeMoneyAdd();
   draw();
   scrollTo(0, 0);
 }
@@ -199,7 +201,7 @@ Object.assign(actions, {
   },
   open(el) {
     const e = itemOf(el);
-    if (e) openEditor(e);
+    if (e) openEditor(e, el.closest('[data-drop]')?.dataset.drop);
   },
   move(el) {
     moving = itemOf(el).id;
@@ -283,6 +285,7 @@ document.addEventListener('input', (ev) => {
 
 document.addEventListener('change', (ev) => {
   if (ev.target.id === 's-import') importFile(ev.target);
+  else if (ev.target.dataset.change) actions[ev.target.dataset.change](ev.target); // a number typed on the page
   else editorInput(ev.target, { leaving: true });
 });
 
@@ -304,13 +307,15 @@ document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Enter' && ev.target.id === 'e-title') {
     ev.preventDefault();
     closeDialog();
+  } else if (ev.key === 'Enter' && ev.target.dataset.change) {
+    ev.target.blur(); // which saves it
   } else if (ev.key === 'Enter' && ev.target.id === 'q') {
     ev.preventDefault();
     $('#found .ttl')?.click();
   } else if (ev.key === 'Enter' && ev.target.dataset.col && ev.target.type !== 'checkbox') {
     ev.preventDefault();
     actions.addline($('[data-do=addline]', ev.target.closest('[data-list]')));
-  } else if (ev.key === 'Escape' && !dialog.open && (escapeAdd() || (!typing && stopEditing()))) {
+  } else if (ev.key === 'Escape' && !dialog.open && (escapeAdd() || closeMoneyAdd() || (!typing && stopEditing()))) {
     ev.preventDefault();
     actions.redraw();
   } else if (typing || dialog.open || ev.altKey) {

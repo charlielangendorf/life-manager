@@ -2,15 +2,14 @@
 // and trips. A page that has never been used stays out of the way.
 import { store, loadSettings, saveSettings } from '../store.js';
 import {
-  esc, cap, uid, todayKey, addDays, addMonths, startOfWeek, fmt, shortDay, relDay, daysBetween,
-  plural, ordinal, money, safeUrl, hostOf,
+  esc, cap, todayKey, addDays, startOfWeek, fmt, shortDay, relDay, daysBetween, plural, safeUrl, hostOf,
 } from '../utils.js';
 import { doneSince, lateItems, isOpen } from '../plan.js';
-import { parseBill } from '../parse.js';
 import { progress } from '../habits.js';
 import { $, actions, act, toast, rows, noteRow, linkRow, fold, doneFold } from '../ui.js';
-import { openEditor, openNew, READING } from '../editor.js';
+import { READING } from '../editor.js';
 import { goalNext, entryFor } from './plan.js';
+import { finances, addMoney } from './money.js';
 
 // ---- which pages exist ----
 
@@ -50,7 +49,7 @@ export function notebook(key) {
 
 function contents() {
   const hidden = Object.keys(PAGES).filter((key) => !shown(key));
-  const count = (key) => (key === 'review' ? `${doneSince(store.entities, addDays(todayKey(), -6)).length} done` : store.all(PAGES[key].type).length || '');
+  const count = (key) => (key === 'review' ? `${doneSince(store.entities, addDays(todayKey(), -6)).length} done` : (key !== 'money' && store.all(PAGES[key].type).length) || '');
   return `<h1>Notebook</h1><ul class="toc">${pageList().map(({ key, name }) => `<li><a href="#/notebook/${key}">${name}<span>${count(key)}</span></a></li>`).join('')}
     <li class="phone"><a href="#/settings">Settings</a></li></ul>
     ${hidden.length ? `<p class="note">Pages you don’t use stay out of the way. Add: ${hidden.map((key) => `<button type="button" class="lnk" data-do="showpage" data-k="${key}">${PAGES[key].name}</button>`).join(', ')}</p>` : ''}`;
@@ -164,77 +163,6 @@ function links() {
   return `${addForm('link', 'Paste a link, then a name for it')}<ul>${all.map((e) => linkRow(e)).join('')}</ul>`;
 }
 
-// ---- money ----
-
-const total = (e) => (e.extra?.accounts || []).reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
-const kind = (k) => store.all('finance').filter((e) => e.extra?.kind === k);
-const snapshots = () => kind('networth').filter((e) => e.date).sort((a, b) => b.date.localeCompare(a.date));
-const budgets = () => kind('budget').filter((e) => e.extra.month).sort((a, b) => b.extra.month.localeCompare(a.extra.month));
-let budgetMonth = null;
-const monthShown = () => budgetMonth || todayKey().slice(0, 7);
-
-function trend(list) {
-  if (list.length < 2) return '';
-  const values = [...list].reverse().map(total);
-  const low = Math.min(...values);
-  const range = Math.max(...values) - low || 1;
-  const points = values.map((v, i) => `${(4 + (i * 192) / (values.length - 1)).toFixed(1)},${(40 - ((v - low) / range) * 36).toFixed(1)}`);
-  const [x, y] = points.at(-1).split(',');
-  return `<svg class="trend" viewBox="0 0 200 44" role="img" aria-label="How the total has changed"><polyline points="${points.join(' ')}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${x}" cy="${y}" r="4" fill="currentColor"/></svg>`;
-}
-
-function finances() {
-  const bills = kind('bill').sort((a, b) => (a.extra.dueDay || 0) - (b.extra.dueDay || 0));
-  const monthly = bills.reduce((sum, b) => sum + (Number(b.extra.amount) || 0) / (b.extra.cadence === 'yearly' ? 12 : 1), 0);
-  const have = snapshots();
-  const month = monthShown();
-  const budget = budgets().find((b) => b.extra.month === month);
-  const lines = budget?.extra.lines || [];
-  const sum = (key) => lines.reduce((n, l) => n + (Number(l[key]) || 0), 0);
-  const line = (name, plan, spent, cls = '') => `<tr class="${cls}"><th scope="row">${esc(name)}</th><td>${money(plan)}</td><td class="${spent > plan ? 'late' : ''}">${money(spent)}${spent > plan ? '<span class="sr"> over</span>' : ''}</td></tr>`;
-  const amount = (n) => `<span class="aside">${money(n)}</span>`;
-  return `<h2>Bills</h2>${bills.length ? `<p class="sub">About ${money(Math.round(monthly))} a month</p>` : ''}${addForm('bill', 'Add a bill, like “Rent 1,450 on the 1st”')}
-    <ul>${bills.map((b) => noteRow(b, { under: `${b.extra.cadence === 'yearly' ? 'Yearly' : 'Monthly'}, due the ${ordinal(b.extra.dueDay || 1)}`, side: amount(b.extra.amount) })).join('')}</ul>
-    <div class="th gap"><h2>What you have</h2><button type="button" class="lnk" data-do="snapshot">${have.length ? 'Update' : 'Add'}</button></div>
-    ${have.length ? `<div class="have"><b>${money(total(have[0]))}</b>${trend(have)}</div>
-    <ul>${have.map((e) => noteRow(e, { title: shortDay(e.date), under: (e.extra.accounts || []).map((a) => a.name).filter(Boolean).join(', '), side: amount(total(e)) })).join('')}</ul>` : none('Write down what’s in each account now and then, and the line shows how it changes.')}
-    <div class="mhead gap"><h2>Budget</h2><span><button type="button" class="icon" data-do="budget" data-n="-1" aria-label="Previous month">‹</button><span class="mname">${fmt(`${month}-01`, { month: 'long', year: 'numeric' })}</span><button type="button" class="icon" data-do="budget" data-n="1" aria-label="Next month">›</button></span></div>
-    ${lines.length ? `<table class="sums"><thead><tr><td></td><th scope="col">Planned</th><th scope="col">Spent</th></tr></thead><tbody>${lines.map((l) => line(l.category, l.planned, l.actual)).join('')}${line('Total', sum('planned'), sum('actual'), 'total')}</tbody></table>` : none('No budget for this month.')}
-    <button type="button" class="lnk" data-do="editbudget">${lines.length ? 'Edit budget' : 'Set a budget'}</button>`;
-}
-
-// Start from last time's accounts or categories, so only the numbers change.
-function addThenEdit(partial) {
-  let e;
-  act('', () => { e = store.add(partial); });
-  openEditor(e);
-}
-
-Object.assign(actions, {
-  snapshot() {
-    const today = todayKey();
-    const last = snapshots()[0];
-    if (last?.date.slice(0, 10) === today) openEditor(last);
-    else if (last) addThenEdit({ type: 'finance', title: `Net worth ${today}`, date: today, extra: { kind: 'networth', accounts: structuredClone(last.extra.accounts || []) } });
-    else openNew({ type: 'finance', title: `Net worth ${today}`, date: today, extra: { kind: 'networth', accounts: [{ id: uid(), name: '', amount: 0 }] } });
-  },
-  budget(button) {
-    budgetMonth = addMonths(`${monthShown()}-01`, Number(button.dataset.n)).slice(0, 7);
-    actions.redraw();
-  },
-  editbudget() {
-    const month = monthShown();
-    const e = budgets().find((b) => b.extra.month === month);
-    if (e) return openEditor(e);
-    const earlier = budgets().find((b) => b.extra.month < month);
-    const lines = (earlier?.extra.lines || []).map((l) => ({ ...l, id: uid(), actual: 0 }));
-    const partial = { type: 'finance', title: `Budget ${month}`, extra: { kind: 'budget', month, lines } };
-    if (lines.length) return addThenEdit(partial);
-    partial.extra.lines = [{ id: uid(), category: '', planned: 0, actual: 0 }];
-    return openNew(partial);
-  },
-});
-
 // ---- people ----
 
 function people() {
@@ -293,10 +221,6 @@ const MAKE = {
   reading: (text) => ({ type: 'reading', title: upper(text) }),
   contact: (text) => ({ type: 'contact', title: upper(text) }),
   trip: (text) => ({ type: 'trip', title: upper(text), extra: { checklist: [] } }),
-  bill(text) {
-    const { title, amount, dueDay } = parseBill(text);
-    return title ? { type: 'finance', title: upper(title), extra: { kind: 'bill', amount, cadence: 'monthly', dueDay } } : null;
-  },
   link(text) {
     const words = text.split(/\s+/);
     const at = words.findIndex((w) => /^https?:\/\//i.test(w) || /^[\w-]+(\.[\w-]+)+(\/|$)/.test(w));
@@ -307,12 +231,13 @@ const MAKE = {
 };
 
 export function addToPage(form) {
+  if (addMoney(form)) return;
   const input = $('input', form);
   const text = input.value.trim();
   if (!text) return;
   const made = MAKE[form.dataset.form](text);
   if (!made) {
-    toast(form.dataset.form === 'link' ? 'That doesn’t look like a web address' : 'Give it a name too');
+    toast('That doesn’t look like a web address');
     return;
   }
   input.value = '';
