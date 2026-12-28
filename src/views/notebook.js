@@ -94,14 +94,10 @@ function journal() {
 
 // Text typed straight into a page. Saved on every key, without redrawing.
 export function saveText(el) {
-  const { save, day, note } = el.dataset;
+  const { save, day } = el.dataset;
   const text = el.value;
   const quiet = { quiet: true };
   const short = (d) => fmt(d, { month: 'short', day: 'numeric' });
-  if (save === 'note') {
-    store.update(note, { notes: text }, quiet);
-    return;
-  }
   if (save === 'journal') {
     const e = entryFor(day);
     if (e) store.update(e.id, { notes: text }, quiet);

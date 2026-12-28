@@ -9,6 +9,8 @@ import { projectNames, inProject, isPaper, moveTo, slug } from './plan.js';
 import { parseLine } from './parse.js';
 import { sortable } from './drag.js';
 import { arrange, shift, across, inOrder, takeLines } from './blocks.js';
+import { cutMarks } from './marks.js';
+import { readSpots, fillPad, padPatch } from './pad.js';
 import {
   $, $$, ICON, actions, act, toast, openDialog, closeDialog, closeButton, projectClass, projectHref, projectHere, currentProjects,
   orderOf, ORDER, HUES, entryOf, ensureProject, sectionsOf, tasksTitle,
@@ -314,17 +316,19 @@ Object.assign(actions, {
   },
   linetotask({ dataset: { k } }) {
     const box = $(`#note-${CSS.escape(k)}`);
-    const { names, text, at } = takeLines(box.value, box.selectionStart, box.selectionEnd);
+    const now = readSpots(box);
+    const { names, text, at } = takeLines(now.text, ...now.at);
     if (!names.length) {
       toast('Put the cursor on a line first');
       return;
     }
     const name = projectHere();
-    box.value = text; // before the page is redrawn, which keeps what's in the box
-    box.setSelectionRange(Math.min(at, text.length), Math.min(at, text.length));
+    const from = Math.min(at, text.length);
+    const left = { text, marks: cutMarks(now.marks, from, from + now.text.length - text.length) };
+    fillPad(box, left, from); // before the page is redrawn, which keeps what's in the box
     act(names.length > 1 ? `${names.length} tasks added` : `Added to ${tasksTitle(name)}`, () => {
       for (const title of names) store.add({ type: 'task', title: cap(title), project: name });
-      store.update(k, { notes: text });
+      store.update(k, padPatch(k, left));
     });
   },
 });

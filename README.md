@@ -36,6 +36,7 @@ A few things that work everywhere:
   on Monday at 3 pm in the Admin project. It also understands `tomorrow`,
   `weekend`, `next week`, `jan 5`, `in 3 days`, `every 2 weeks` and `every friday`.
   Each part shows as a button; press it to change it or have it ignored
+- **Bold, italic, underline.** ⌘B, ⌘I and ⌘U (Ctrl on Windows) work in a project's notepads
 - **Subtasks.** Press the arrow by `1 of 3 subtasks` to see them under their task and cross
   them off there. Each task stays open or closed until you change it
 - **A task has a day and, if you like, a deadline.** `essay mon due fri 5pm` plans it for

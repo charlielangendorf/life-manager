@@ -301,8 +301,9 @@ main:has(.cols.two) { max-width: 1180px; }
 .shut[aria-expanded=false] svg { transform: none; }
 .head .line2 { margin-inline-start: auto; font-size: var(--small); min-height: 0; color: var(--acc); white-space: nowrap; }
 .bk:not(:focus-within) .line2 { visibility: hidden; } /* only while writing in it, and without moving anything */
-.pad { background: var(--patch); color: var(--patch-ink); border: 0; border-radius: var(--r); padding: 14px 18px; margin-top: 12px; min-height: 124px; resize: none; }
-.pad::placeholder { color: color-mix(in srgb, var(--patch-ink) 82%, transparent); }
+.pad { background: var(--patch); color: var(--patch-ink); border: 0; border-radius: var(--r); padding: 14px 18px; margin-top: 12px; min-height: 124px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pad[data-blank]::before { content: attr(data-hint); float: left; height: 0; pointer-events: none; color: color-mix(in srgb, var(--patch-ink) 82%, transparent); }
+.pad u { text-underline-offset: 3px; }
 .slim { display: flex; align-items: center; min-height: 52px; color: var(--dim); }
 .slim b { flex: none; width: 36px; font-size: 26px; font-weight: 400; line-height: 1; color: var(--acc); padding-inline-start: 3px; }
 .slim input { flex: 1; height: 44px; border: 0; padding: 0; background: none; outline: 0; }

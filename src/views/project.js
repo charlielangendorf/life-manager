@@ -9,6 +9,7 @@ import {
 } from '../ui.js';
 import { MORE, colsOf, canCopy, moveBlock, sideways } from '../projects.js';
 import { sortable } from '../drag.js';
+import { padBox } from '../pad.js';
 import { goalNext, byDay } from './plan.js';
 
 let editing = false;
@@ -70,7 +71,7 @@ function read(name) {
       title: e.title,
       name: true,
       side: `<button type="button" class="lnk line2" data-do="linetotask" data-k="${esc(e.id)}">Make this line a task</button>`,
-      body: `<textarea class="pad" id="note-${esc(e.id)}" rows="4" data-save="note" data-note="${esc(e.id)}" aria-label="${esc(e.title)}" placeholder="Write anything. It saves as you go.">${esc(e.notes)}</textarea>`,
+      body: padBox(e),
     }),
     checklist(e) {
       const list = e.extra?.items || [];

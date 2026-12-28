@@ -10,6 +10,7 @@ import {
   route, projectClass, projectHref, currentProjects, toggleFold, showSubtasks, showsSubtasks,
 } from './ui.js';
 import { openEditor, editorInput, editorLeaving, editorLost, setDayInEditor, moveChips } from './editor.js';
+import { keepPad, savePad } from './pad.js';
 import { openAdd, liftAdd, settleAdd, escapeAdd, dueWords } from './addbox.js';
 import { nameGiven, moveInto, addItem, addDate } from './projects.js';
 import { today, upcoming, byProject } from './views/plan.js';
@@ -48,7 +49,9 @@ function remembering(redraw) {
   const { do: action, day, k, step } = focused?.dataset || {};
   const id = focused?.closest('[data-id]')?.dataset.id;
   const focusId = focused?.id;
+  const putBack = keepPad(focused);
   redraw();
+  putBack();
   for (const [boxId, value, from, to] of boxes) {
     const el = document.getElementById(boxId);
     if (!el) continue;
@@ -289,6 +292,7 @@ document.addEventListener('input', (ev) => {
   const el = ev.target;
   if (el.tagName === 'TEXTAREA') grow(el);
   if (el.id === 'q') search(el.value);
+  else if (el.dataset.save === 'note') savePad(el, ev.inputType === 'insertFromDrop');
   else if (el.dataset.save) saveText(el);
   else if (el.id === 'mvd') {
     if (el.value < '2000') return; // still typing the year
@@ -318,7 +322,7 @@ document.addEventListener('submit', (ev) => {
 const PLACES = { 1: 'today', 2: 'upcoming', 3: 'habits', 4: 'notebook' };
 
 document.addEventListener('keydown', (ev) => {
-  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName);
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName) || ev.target.isContentEditable;
   if (ev.key === 'Enter' && ev.target.id === 'e-title') {
     ev.preventDefault();
     closeDialog();

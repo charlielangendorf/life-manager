@@ -236,6 +236,49 @@ assert.deepEqual(takeLines(jotted, jotted.length), { names: ['Last'], text: 'Fir
 assert.deepEqual(takeLines('\nx', 0), { names: [], text: 'x', at: 0 });
 assert.deepEqual(takeLines('3 eggs', 2), { names: ['3 eggs'], text: '', at: 0 });
 
+// ---- bold, italic and underline in notepads ----
+const { padHtml, linesHtml, readPad, cutMarks, slicePad } = await import('../src/marks.js');
+// Just enough of a page to read back: tags, text and one style.
+function tree(html) {
+  const root = { nodeType: 1, nodeName: 'DIV', childNodes: [] };
+  const inside = [root];
+  for (const [, close, tag, weight, text] of html.matchAll(/<(\/?)(\w+)(?: style="font-weight: (\w+)")?>|([^<]+)/g)) {
+    if (close) inside.pop();
+    else {
+      const node = tag ? { nodeType: 1, nodeName: tag.toUpperCase(), childNodes: [], style: { fontWeight: weight || '' } }
+        : { nodeType: 3, nodeName: '#text', data: text.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(n)) };
+      inside.at(-1).childNodes.push(node);
+      if (tag && tag !== 'br') inside.push(node);
+    }
+  }
+  return root;
+}
+const reads = (html) => readPad(tree(html)).text;
+assert.equal(reads(''), '');
+assert.equal(reads('<div><br></div>'), '');
+assert.equal(reads('one<div>two</div>'), 'one\ntwo');                         // what Enter makes in a new notepad
+assert.equal(reads('<div>one</div><div><br></div><div>two</div>'), 'one\n\ntwo');
+assert.equal(reads('one<br>two<br><br>'), 'one\ntwo\n');
+assert.equal(reads('<div>one<br></div><div>two\n\n</div>'), 'one\ntwo\n');
+assert.equal(reads('<div>one</div><div><div>two</div></div>three'), 'one\ntwo\nthree');
+for (const [text, marks] of [
+  ['', []],
+  ['plain', []],
+  ['\n\nafter two empty lines\n', []],
+  ['Buy <b>tape</b> & "glue"', [[4, 15, 'b']]],
+  ['bold and both', [[0, 13, 'b'], [9, 13, 'u']]],
+  ['one two three', [[0, 7, 'b'], [4, 13, 'i']]],
+]) assert.deepEqual(readPad(tree(padHtml(text, marks))), { text, marks, at: [] });
+assert.equal(padHtml('a<script>', [[0, 1, 'script'], [0, 1, 'b'], 'x']), '<div><b>a</b>&#60;script&#62;</div>');
+assert.equal(padHtml('ab\ncd', [[1, 4, 'u']]), '<div>a<u>b</u></div><div><u>c</u>d</div>'); // across two lines
+assert.deepEqual(readPad(tree('<b>a<span style="font-weight: normal">b</span></b>c')).marks, [[0, 1, 'b']]);
+const page = tree('<div>one</div><div><br></div><div>t<b>wo</b></div>');
+const [, gap, end] = page.childNodes;
+assert.deepEqual(readPad(page, [[gap, 0], [gap, 1], [end.childNodes[1].childNodes[0], 1], [page, 0], [page, 2]]).at, [4, 4, 7, 0, 5]);
+assert.deepEqual(cutMarks([[0, 3, 'b'], [5, 9, 'u'], [2, 12, 'i']], 4, 10), [[0, 3, 'b'], [2, 6, 'i']]);
+assert.deepEqual(slicePad({ text: 'one two', marks: [[0, 5, 'b'], [6, 7, 'u']] }, 4, 6), { text: 'tw', marks: [[0, 1, 'b']] });
+assert.deepEqual(linesHtml('a\nb', []), ['a', 'b']);
+
 // ---- money ----
 const m = await import('../src/money.js');
 const { parseMoney } = await import('../src/parse.js');
