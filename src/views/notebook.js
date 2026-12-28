@@ -130,13 +130,6 @@ function goals() {
     ${fold('reached', 'Reached', reached.length, `<ul>${reached.map((g) => noteRow(g)).join('')}</ul>`)}`;
 }
 
-actions.step = (button) => {
-  const g = store.get(button.closest('[data-id]').dataset.id);
-  const { step } = button.dataset;
-  const list = g.extra.milestones.map((m) => (m.id === step ? { ...m, done: !m.done } : m));
-  act(button.getAttribute('aria-pressed') === 'true' ? 'Back on the list' : 'Crossed off', () => store.update(g.id, { extra: { ...g.extra, milestones: list } }));
-};
-
 // ---- reading ----
 
 function reading() {

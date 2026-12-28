@@ -1,7 +1,7 @@
 // Pieces every page shares: the dialog, the undo message, rows and lists.
 // Clicks are handled in one place (app.js): an element with data-do="move"
 // runs actions.move, wherever it is.
-import { store } from './store.js';
+import { store, loadSettings, saveSettings } from './store.js';
 import { esc, cap, clock, pad, relDay, shortDay, plural, timeOf, todayKey, addDays, safeUrl, hostOf } from './utils.js';
 import { repeatLabel } from './models.js';
 import { dayOf, whenOf, deadlineOf, doneDay, isOpen, isPast, isStar, spanOf, itemsOn, byTime, projectNames, slug, inProject, inPlace } from './plan.js';
@@ -177,14 +177,12 @@ const projectTag = (e) => (e.project
 function whenText(e, { day, start = day }) {
   const open = isOpen(e);
   const time = timeOf(whenOf(e));
-  const steps = e.extra?.subtasks || [];
   const on = open ? dayOf(e) : doneDay(e);
   return cap([
     !day && on ? relDay(on) : '',
     open && time && start === day ? clock(time) : '',
     spanOf(e) ? `until ${shortDay(addDays(start || dayOf(e), spanOf(e)))}` : '',
     open ? repeatLabel(e.extra?.recurrence) : '',
-    open && steps.length ? `${steps.filter((s) => s.done).length} of ${plural(steps.length, 'subtask')}` : '',
   ].filter(Boolean).join(', '));
 }
 
@@ -195,6 +193,26 @@ function deadline(e) {
   const tight = day <= today || day < dayOf(e); // here already, or planned too late to make it
   const time = timeOf(at) ? `, ${clock(timeOf(at))}` : '';
   return `<span class="when ${tight ? 'late' : ''}">${ICON.flag}${day < today ? 'Was due' : 'Due'} ${esc(relDay(day) + time)}</span>`;
+}
+
+// Which tasks have their subtasks showing. Kept on this device, so they stay
+// open from one visit to the next.
+const showing = () => loadSettings().subtasks || [];
+export function showSubtasks(id, on = !showing().includes(id)) {
+  const others = showing().filter((x) => x !== id && store.get(x)); // forgetting deleted ones
+  saveSettings({ subtasks: on ? [...others, id] : others });
+}
+export const showsSubtasks = (id) => showing().includes(id);
+
+// How many are done, which opens the list of them under the task.
+function subtasks(e) {
+  const list = e.extra?.subtasks || [];
+  if (!list.length) return { count: '', names: '' };
+  const open = showsSubtasks(e.id);
+  return {
+    count: `<button type="button" class="when subs" data-do="subtasks" aria-expanded="${open}">${ICON.chevron}${list.filter((s) => s.done).length} of ${plural(list.length, 'subtask')}</button>`,
+    names: open ? `<ul class="nest">${list.map((s) => `<li class="${s.done ? 'done' : ''}"><button type="button" class="box" data-do="step" data-step="${esc(s.id)}" aria-pressed="${Boolean(s.done)}" aria-label="Cross off ${esc(s.title)}"></button><span class="ttl">${esc(s.title)}</span></li>`).join('')}</ul>` : '',
+  };
 }
 
 // One task or event. `day` is the day whose list it's in, so the date isn't
@@ -217,10 +235,11 @@ export function row(e, { day = '', start, ghost = false, tag = true, due = false
       : `<span class="when">${esc(when)}</span>`;
   }
   if (open && deadlineOf(e)) under += deadline(e);
+  const { count, names } = movable ? subtasks(e) : { count: '', names: '' };
   return `<li class="row ${open ? '' : 'done'} ${ghost ? 'ghost' : ''}" data-do="open" data-id="${esc(e.id)}" ${movable ? 'draggable="true"' : ''}>
-    ${box}<div class="what"><button type="button" class="ttl" data-do="open">${title}</button>${under}</div>
+    ${box}<div class="what"><button type="button" class="ttl" data-do="open">${title}</button>${under}${count}</div>
     ${movable ? `<button type="button" class="mv" data-do="move" aria-label="Move ${title} to another day" title="Move to another day">${ICON.calendar}</button>` : ''}
-    ${tag ? projectTag(e) : ''}</li>`;
+    ${tag ? projectTag(e) : ''}${names}</li>`;
 }
 
 export const rows = (list, options = {}) => (list.length ? `<ul>${list.map((e) => row(e, options)).join('')}</ul>` : '');

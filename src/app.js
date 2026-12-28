@@ -7,7 +7,7 @@ import { esc, relDay, todayKey, nextMonday } from './utils.js';
 import { dayOf, deadlineOf, isItem, isPaper, isOpen, itemsOn, lateItems, moveTo, projectNames, inProject } from './plan.js';
 import {
   $, $$, actions, act, undo, openDialog, closeDialog, finishDialog, closeButton,
-  route, projectClass, projectHref, currentProjects, toggleFold,
+  route, projectClass, projectHref, currentProjects, toggleFold, showSubtasks, showsSubtasks,
 } from './ui.js';
 import { openEditor, editorInput, editorLeaving, editorLost, setDayInEditor, moveChips } from './editor.js';
 import { openAdd, liftAdd, settleAdd, escapeAdd, dueWords } from './addbox.js';
@@ -198,6 +198,21 @@ Object.assign(actions, {
     let next = null;
     const said = () => (isOpen(e) ? 'Back on the list' : next ? `Done. Next one ${relDay(dayOf(next))}` : 'Crossed off');
     act(said, () => { next = store.toggleComplete(e.id); });
+    if (next && showsSubtasks(e.id)) { // the next one stays open too
+      showSubtasks(next.id, true);
+      actions.redraw();
+    }
+  },
+  // One subtask, or one step of a goal.
+  step(el) {
+    const e = itemOf(el);
+    const key = e.type === 'goal' ? 'milestones' : 'subtasks';
+    const list = e.extra[key].map((s) => (s.id === el.dataset.step ? { ...s, done: !s.done } : s));
+    act(el.getAttribute('aria-pressed') === 'true' ? 'Back on the list' : 'Crossed off', () => store.update(e.id, { extra: { ...e.extra, [key]: list } }));
+  },
+  subtasks(el) {
+    showSubtasks(itemOf(el).id);
+    actions.redraw();
   },
   open(el) {
     const e = itemOf(el);

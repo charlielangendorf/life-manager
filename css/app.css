@@ -232,8 +232,22 @@ button.when:hover { color: var(--ink); }
 .addr:hover { color: var(--acc); }
 .addr b { width: 36px; font-size: 26px; font-weight: 400; line-height: 1; color: var(--acc); padding-inline-start: 3px; }
 @media (hover: none) { .mv { display: none; } }
-.when + .when { margin-inline-start: 12px; }
+.what > .when:not(:last-child) { margin-inline-end: 12px; }
+.row:has(> .nest) .what { min-width: 0; }
 .when svg { vertical-align: -2px; margin-inline-end: 5px; }
+.subs { position: relative; }
+.subs svg { margin-inline-end: 8px; }
+.subs::after { content: ''; position: absolute; inset: -7px -12px -12px; } /* easier to hit than the small text */
+.subs[aria-expanded=true] svg { transform: rotate(90deg); }
+.subs[aria-expanded=true]::after { bottom: -6px; }
+.row:has(> .nest) { flex-wrap: wrap; }
+.nest { flex: 0 0 calc(100% - 36px); margin-inline-start: 36px; margin-top: -4px; padding-bottom: 6px; font-size: 15px; }
+.nest li { display: flex; align-items: flex-start; }
+.nest .box { width: 32px; height: 36px; }
+.nest .box::before { width: 17px; height: 17px; border-radius: 5px; }
+.nest .box::after { width: 8px; height: 4px; margin-inline-start: 4.5px; }
+.nest .ttl { flex: 1; min-width: 0; padding-block: 6px; }
+@media (hover: none) { .nest .box { height: 42px; } .nest .ttl { padding-block: 9px; } }
 .tight .row { padding-block: 0; border: 0; font-size: 15px; }
 .tight .what { display: flex; flex-wrap: wrap; column-gap: 12px; }
 .tight .mv { display: none; }
@@ -541,7 +555,7 @@ dialog h1 { margin: 6px 0; font: 700 26px/1.2 var(--body); }
   .purse { padding: 22px 24px; }
   .purse dl { gap: 12px 32px; }
   .purse dd { font-size: 27px; }
-  .when, .pj { pointer-events: none; } /* small targets: the whole row opens instead */
+  .when:not(.subs), .pj { pointer-events: none; } /* small targets: the whole row opens instead */
   .mhead > span { order: 1; margin-inline-start: auto; }
   .named, .htop h1 { width: 100%; } /* the search button is in that corner */
   .updown { display: grid; }
