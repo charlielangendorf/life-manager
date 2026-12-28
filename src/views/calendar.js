@@ -12,9 +12,13 @@ import { tintPicker } from '../tint.js';
 
 const FITS = 4; // lines in one day of the month
 
-// The month and day on show, kept while moving between pages.
-export const calendar = { day: todayKey(), month: todayKey().slice(0, 7) };
-const show = (day) => Object.assign(calendar, { day, month: day.slice(0, 7) });
+// The month and day on show, kept while moving between pages. `ahead` is what
+// it opens on: the next five weeks, starting with this one, instead of a month
+// that may be nearly over.
+export const calendar = { day: todayKey(), month: todayKey().slice(0, 7), ahead: true };
+const AHEAD = 35;
+const inAhead = (day) => day >= startOfWeek(todayKey()) && day < addDays(startOfWeek(todayKey()), AHEAD);
+const show = (day) => Object.assign(calendar, { day, month: day.slice(0, 7), ahead: calendar.ahead && inAhead(day) });
 const isWeek = () => wide.matches && loadSettings().calendar === 'week';
 const left = (day) => onDay(day).filter((p) => !finished(p));
 
@@ -31,11 +35,12 @@ const tone = (p) => {
 function chip(p, { time = '', style = '', tall = false } = {}) {
   const { e, day, ghost, due } = p;
   const mine = !e.google;
-  const does = mine
+  const pay = e.type === 'due';
+  const does = pay ? `data-do="${e.due.card ? 'balances' : 'open'}" data-id="${esc(e.id)}"` : mine
     ? `data-do="open" data-id="${esc(e.id)}" ${ghost ? '' : 'draggable="true"'}`
     : googleDoes(e, day);
-  const mark = due ? ICON.flag : (mine && e.type === 'task' && '<i></i>') || '';
-  return `<button type="button" class="ev ${tone(p)} ${tintClass(p) && 'picked'} ${mine ? e.type : 'google'} ${ghost ? 'ghost' : ''} ${tall ? 'tall' : ''}" ${does} ${style ? `style="${style}"` : ''} title="${esc(e.title)}">${mark}<span class="ttl">${esc(e.title)}</span>${time ? `<small>${time}</small>` : ''}</button>`;
+  const mark = pay ? ICON.card : due ? ICON.flag : (mine && e.type === 'task' && '<i></i>') || '';
+  return `<button type="button" class="ev ${tone(p)} ${tintClass(p) && 'picked'} ${pay ? 'pay' : mine ? e.type : 'google'} ${ghost ? 'ghost' : ''} ${tall ? 'tall' : ''}" ${does} ${style ? `style="${style}"` : ''} title="${esc(e.title)}${pay ? ' due' : ''}">${mark}<span class="ttl">${esc(e.title)}</span>${time ? `<small>${time}</small>` : ''}</button>`;
 }
 
 const startTime = (p) => (p.start === p.day && !p.due ? timeOf(whenOf(p.e)) : '');
@@ -46,10 +51,12 @@ const plus = (day) => addPlus({ day }, `Add on ${fullDay(day)}`, { does: 'addday
 const cls = (day) => `${day === todayKey() ? 'now' : ''} ${day === calendar.day ? 'sel' : ''}`;
 
 function monthGrid() {
-  const first = `${calendar.month}-01`;
+  const { ahead } = calendar;
+  const first = ahead ? startOfWeek(todayKey()) : `${calendar.month}-01`;
   const lead = parseDay(first).getDay();
-  const length = parseDay(addDays(addMonths(first, 1), -1)).getDate();
+  const length = ahead ? AHEAD : parseDay(addDays(addMonths(first, 1), -1)).getDate();
   const cells = Array.from({ length: Math.ceil((lead + length) / 7) * 7 }, (_, n) => addDays(first, n - lead));
+  const number = (day) => (day.endsWith('-01') ? `<b class="first">${fmt(day, { month: 'short' })} 1</b>` : `<b>${Number(day.slice(8))}</b>`);
   const names = (list) => {
     const fit = list.length > FITS ? list.slice(0, FITS - 1) : list;
     const more = list.length - fit.length;
@@ -59,7 +66,7 @@ function monthGrid() {
   return `<div class="month">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => `<small aria-hidden="true">${d}</small>`).join('')}
     ${cells.map((day) => {
     const list = left(day);
-    return `<div class="cell ${day.startsWith(calendar.month) ? '' : 'out'} ${cls(day)}" data-drop="${day}">${dayButton(day, `<b>${Number(day.slice(8))}</b>`, list.length)}${wide.matches ? plus(day) + names(list) : dots(list)}</div>`;
+    return `<div class="cell ${ahead || day.startsWith(calendar.month) ? '' : 'out'} ${cls(day)}" data-drop="${day}">${dayButton(day, number(day), list.length)}${wide.matches ? plus(day) + names(list) : dots(list)}</div>`;
   }).join('')}</div>`;
 }
 
@@ -105,15 +112,22 @@ function weekName() {
   return `${long(first)} to ${first.slice(0, 7) === last.slice(0, 7) ? Number(last.slice(8)) : long(last)}`;
 }
 
+function monthName() {
+  if (!calendar.ahead) return fmt(`${calendar.month}-01`, { month: 'long', year: 'numeric' });
+  const first = startOfWeek(todayKey());
+  const day = (d) => fmt(d, { month: 'short', day: 'numeric' });
+  return `${day(first)} to ${day(addDays(first, AHEAD - 1))}`;
+}
+
 export function calendarPage() {
   const week = isWeek();
   const today = todayKey();
   const unit = week ? 'week' : 'month';
-  const here = week ? startOfWeek(calendar.day) === startOfWeek(today) : calendar.month === today.slice(0, 7);
+  const here = week ? startOfWeek(calendar.day) === startOfWeek(today) : calendar.ahead;
   const names = calendars() || [];
   const views = ['month', 'week'].map((v) => `<button type="button" data-do="calview" data-k="${v}" aria-pressed="${v === unit}">${v === 'week' ? 'Week' : 'Month'}</button>`).join('');
   return `<h1>Calendar</h1>
-    <div class="mhead"><h2>${week ? weekName() : fmt(`${calendar.month}-01`, { month: 'long', year: 'numeric' })}</h2><span><button type="button" class="icon" data-do="turn" data-n="-1" aria-label="Previous ${unit}">‹</button><button type="button" class="icon" data-do="turn" data-n="1" aria-label="Next ${unit}">›</button></span>${here ? '' : '<button type="button" class="lnk" data-do="nowday">Today</button>'}${wide.matches ? `<div class="seg" role="group" aria-label="Show">${views}</div>` : ''}</div>
+    <div class="mhead"><h2>${week ? weekName() : monthName()}</h2><span><button type="button" class="icon" data-do="turn" data-n="-1" aria-label="Previous ${unit}">‹</button><button type="button" class="icon" data-do="turn" data-n="1" aria-label="Next ${unit}">›</button></span>${here ? '' : '<button type="button" class="lnk" data-do="nowday">Today</button>'}${wide.matches ? `<div class="seg" role="group" aria-label="Show">${views}</div>` : ''}</div>
     ${week ? weekGrid() : monthGrid()}
     ${names.length > 1 ? `<p class="key">${names.map((c, i) => `<span><i class="g${i % 4}"></i>${esc(c.name || 'Google Calendar')}</span>`).join('')}</p>` : ''}
     <section id="theday" data-drop="${calendar.day}"><div class="th gap"><h2>${fullDay(calendar.day)}</h2>${addPlus({ at: calendar.day, day: calendar.day }, `Add on ${fullDay(calendar.day)}`, { main: true })}</div>${dayRows(calendar.day) || '<p class="note">Nothing planned.</p>'}${addSpot(calendar.day)}${doneOn(calendar.day)}</section>`;
@@ -137,16 +151,22 @@ Object.assign(actions, {
   turn(el) {
     const n = Number(el.dataset.n);
     if (isWeek()) show(addDays(calendar.day, 7 * n));
-    else calendar.month = addMonths(`${calendar.month}-01`, n).slice(0, 7);
+    else if (calendar.ahead) {
+      // Back to the whole of this month, or on to the first one that's mostly new.
+      calendar.ahead = false;
+      calendar.month = (n < 0 ? todayKey() : addDays(startOfWeek(todayKey()), AHEAD + 6)).slice(0, 7);
+    } else calendar.month = addMonths(`${calendar.month}-01`, n).slice(0, 7);
     actions.redraw();
   },
   nowday() {
+    calendar.ahead = true;
     show(todayKey());
     actions.redraw();
   },
   calview(el) {
     // The week to open is the chosen day's, unless another month is showing.
-    if (!calendar.day.startsWith(calendar.month)) show(`${calendar.month}-01`);
+    if (el.dataset.k === 'month') calendar.ahead = inAhead(calendar.day);
+    else if (!calendar.ahead && !calendar.day.startsWith(calendar.month)) show(`${calendar.month}-01`);
     saveSettings({ calendar: el.dataset.k });
     actions.redraw();
   },

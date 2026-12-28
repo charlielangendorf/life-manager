@@ -1,5 +1,6 @@
-# Copies your Google Calendar into calendar.json every half hour, so the planner
-# can show it. Put this file in the PRIVATE data repo as
+# Copies your Google Calendar into calendar.json, so the planner can show it. It
+# runs when the planner asks (by saving calendar-ask.json) and, a few times a
+# day, by itself. Put this file in the PRIVATE data repo as
 # .github/workflows/calendar.yml, next to .github/calendar.mjs.
 name: Google Calendar
 
@@ -8,7 +9,7 @@ on:
     - cron: '17,47 * * * *'
   workflow_dispatch: # the "Run workflow" button
   push:
-    paths: ['.github/calendar.mjs', '.github/workflows/calendar.yml']
+    paths: ['.github/calendar.mjs', '.github/workflows/calendar.yml', '**/calendar-ask.json']
 
 permissions:
   contents: write

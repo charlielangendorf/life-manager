@@ -6,13 +6,15 @@
 // A repo still holding a single old data.json is read once, merged and pushed
 // again as separate files. The old file is left where it is.
 import { store, loadSettings, DATA_FILES, LEGACY_FILE } from './store.js';
-import { CALENDAR_FILE, setGoogle } from './google.js';
+import { CALENDAR_FILE, ASK_FILE, setGoogle } from './google.js';
 import { debounce } from './utils.js';
 
 const API = 'https://api.github.com';
 const PUSH_DELAY = 5000;    // wait for a pause in typing before committing
 const RETRY_DELAY = 30000;
-const CALENDAR_AGE = 10 * 60000; // the job only runs every half hour
+const CALENDAR_AGE = 10 * 60000;
+const ASK_AGE = 30 * 60000;  // how old the copy of Google Calendar may get while the app is in use
+const ASK_WAITS = [30000, 45000, 90000]; // when to look for the new one
 const KEEPALIVE_MAX = 60000; // browsers refuse larger requests from a closing page
 
 function encodeBase64(str) {
@@ -39,6 +41,9 @@ class GitHubSync {
     this.pulling = null; // the running pull, if any
     this.lastPullAt = 0;
     this.calendarAt = 0;
+    this.askedAt = 0;    // when a fresh copy of Google Calendar was last asked for
+    this.asking = null;
+    this.askTimer = null;
     this.retryTimer = null;
     this.pushSoon = debounce(() => this.push(), PUSH_DELAY);
 
@@ -104,6 +109,8 @@ class GitHubSync {
     this.waiting = {};
     this.lastPullAt = 0;
     this.calendarAt = 0;
+    this.askedAt = 0;
+    clearTimeout(this.askTimer);
     this.setStatus(this.configured() ? 'syncing' : 'local');
   }
 
@@ -210,9 +217,59 @@ class GitHubSync {
     if (Date.now() - this.calendarAt < CALENDAR_AGE) return;
     this.calendarAt = Date.now();
     const { status, doc } = await this.fetchFile(CALENDAR_FILE);
-    if (status === 200 && Array.isArray(doc?.events) && Array.isArray(doc.calendars)) setGoogle(doc);
-    else if (status === 404) setGoogle(null);
+    if (status === 200 && Array.isArray(doc?.events) && Array.isArray(doc.calendars)) {
+      setGoogle(doc);
+      this.askCalendar();
+    } else if (status === 404) setGoogle(null);
     else this.calendarAt = 0;
+  }
+
+  // GitHub starts scheduled jobs hours late, so the app asks for a new copy of
+  // the calendar itself: saving a small file sets the job off. Whichever device
+  // asked last counts for all of them. Returns whether a new copy is coming.
+  askCalendar(maxAge = ASK_AGE) {
+    if (Date.now() - this.askedAt < maxAge) return Promise.resolve(true);
+    this.asking ||= this.doAsk(maxAge).catch(() => false).finally(() => { this.asking = null; });
+    return this.asking;
+  }
+
+  async doAsk(maxAge) {
+    const { status, doc } = await this.fetchFile(ASK_FILE);
+    if (status !== 200 && status !== 404) return false;
+    const last = Date.parse(doc?.at) || 0;
+    if (Date.now() - last < maxAge) {
+      this.askedAt = last;
+      return true;
+    }
+    if (this.pushing) await this.pushing; // two saves at once would trip over each other
+    const { branch } = this.config();
+    const at = new Date();
+    const res = await fetch(this.fileUrl(ASK_FILE, false), {
+      method: 'PUT',
+      headers: this.headers(),
+      body: JSON.stringify({
+        message: 'Ask for new events from Google Calendar',
+        content: encodeBase64(JSON.stringify({ at: at.toISOString() })),
+        ...(status === 200 && { sha: this.shas[ASK_FILE] }),
+        ...(branch && { branch }),
+      }),
+    });
+    if (!res.ok) return false;
+    this.askedAt = at.getTime();
+    this.watchCalendar();
+    return true;
+  }
+
+  // The job takes a little while. Nothing says when it's done, so look a few times.
+  watchCalendar([wait, ...rest] = ASK_WAITS) {
+    clearTimeout(this.askTimer);
+    if (!wait) return;
+    this.askTimer = setTimeout(async () => {
+      this.calendarAt = 0;
+      await this.pullCalendar();
+      this.watchCalendar(rest);
+    }, wait);
+    this.askTimer.unref?.(); // don't keep the tests waiting
   }
 
   // No data files yet: the repo is new, wrong, or still has the old data.json.

@@ -9,8 +9,11 @@ goes on GitHub Pages as it is.
 
 ## What's in it
 
-- **Today**: habits to tick, the day's tasks and events, and a journal box
-- **Calendar**: a month or a week, with tasks and Google Calendar events together. On a
+- **Today**: habits to tick, the day's tasks and events, bills and cards due in the next
+  few days, and a journal box. **Pick from your projects** offers a few tasks that have no
+  date; press one's **+** to do it today
+- **Calendar**: a month or a week, with tasks, bills and Google Calendar events together.
+  The month starts at this week, so there are always a few weeks ahead to see. On a
   phone it's a month with the chosen day listed underneath. Open an event to give it a
   color, just that once or every time it repeats
 - **Tasks**: the next 7 days, or everything by project. Drag
@@ -28,7 +31,8 @@ goes on GitHub Pages as it is.
   and trips. Pages you don't use stay hidden
 - **Money**: what's in your accounts, what you owe on credit cards and what that leaves,
   bills in the order they're due, and a budget. Type over an underlined number to change
-  it, or press a **+** and type a line like `Visa 820 due the 15th` or `Groceries 42.50`
+  it, or press a **+** and type a line like `Visa 820 due the 15th` or `Groceries 42.50`.
+  Tick a bill or card off on Today or the calendar and it moves on to its next date
 
 A few things that work everywhere:
 
@@ -36,7 +40,10 @@ A few things that work everywhere:
   on Monday at 3 pm in the Admin project. It also understands `tomorrow`,
   `weekend`, `next week`, `jan 5`, `in 3 days`, `every 2 weeks` and `every friday`.
   Each part shows as a button; press it to change it or have it ignored
-- **Bold, italic, underline.** ⌘B, ⌘I and ⌘U (Ctrl on Windows) work in a project's notepads
+- **Notepads in projects** take bold, italic and underline (⌘B, ⌘I and ⌘U, or Ctrl on
+  Windows) and bullets: start a line with `- `. Tab moves a bullet in and Shift+Tab back
+  out, and Enter on an empty one ends the list
+- **Search looks inside tasks too**, so a subtask can be found by its own name
 - **Subtasks.** Press the arrow by `1 of 3 subtasks` to see them under their task and cross
   them off there. Each task stays open or closed until you change it
 - **A task has a day and, if you like, a deadline.** `essay mon due fri 5pm` plans it for
@@ -85,7 +92,9 @@ browser's storage. It is never committed, never shown again and only ever sent t
 ### 5. Google Calendar (optional)
 
 Your Google events can appear next to your tasks, read-only. A small job in the
-**private** data repo copies them every half hour, so the app needs no Google sign-in.
+**private** data repo copies them, so the app needs no Google sign-in. The app asks for a
+new copy when you use it and the last one is over half an hour old, and it's there a
+minute or two later. (GitHub also runs the job by itself, but often hours late.)
 
 1. Copy [`calendar-job/calendar.mjs`](calendar-job/calendar.mjs) to `.github/calendar.mjs`
    and [`calendar-job/calendar.yml`](calendar-job/calendar.yml) to
@@ -173,6 +182,8 @@ src/
   daygrid.js     where things go in the calendar's week
   colors.js      colors picked for events; tint.js is what they're picked from
   money.js       sums and due dates for the money page
+  dues.js        bills and cards on the days they're due, and which are paid
+  marks.js       bold, italic, underline and bullets as text; pad.js is the box you type in
   plan.js        what's on a day, what's late, projects
   parse.js       reading the add line
   models.js      the shape above, and repeats

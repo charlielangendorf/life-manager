@@ -6,13 +6,12 @@
 import { store } from '../store.js';
 import { esc, cap, uid, todayKey, addMonths, fmt, shortDay, relDay, daysBetween, ordinal, money, dollars, toNumber } from '../utils.js';
 import { parseMoney, parseBill } from '../parse.js';
-import { standing, comparable, nextDue, perMonth, spending, matchLine } from '../money.js';
+import { standing, comparable, perMonth, spending, matchLine } from '../money.js';
+import { balanceDays as days, accountsNow as accounts, billDue, cardDue, nextUnpaid, isPaid, setPaid } from '../dues.js';
 import { $, ICON, actions, act, toast, noteRow, fold } from '../ui.js';
 import { openEditor, openNew } from '../editor.js';
 
 const kind = (k) => store.all('finance').filter((e) => e.extra?.kind === k);
-const days = () => kind('networth').filter((e) => e.date).sort((a, b) => b.date.localeCompare(a.date));
-const accounts = () => days()[0]?.extra.accounts || [];
 const budgets = () => kind('budget').filter((e) => e.extra.month).sort((a, b) => b.extra.month.localeCompare(a.extra.month));
 
 let budgetMonth = null;
@@ -64,7 +63,7 @@ function purse() {
 }
 
 function accountRow(a, n) {
-  const due = a.owed && a.dueDay && Number(a.amount) > 0 ? nextDue(a.dueDay) : '';
+  const due = a.owed && a.dueDay && Number(a.amount) > 0 ? nextUnpaid(cardDue(a)) : '';
   const soon = due && daysBetween(todayKey(), due) <= 3;
   return `<li class="row"><div class="what"><button type="button" class="ttl" data-do="balances">${esc(a.name)}</button>${due ? `<span class="when ${soon ? 'late' : ''}">Due ${esc(relDay(due))}</span>` : ''}</div>${amount('balance', n, a.amount, `${a.owed ? 'Owed on' : 'In'} ${a.name}`)}</li>`;
 }
@@ -77,7 +76,7 @@ function accountList(owed) {
 // ---- bills ----
 
 const yearly = (b) => b.extra.cadence === 'yearly';
-const dueOf = (b) => (yearly(b) && !b.extra.dueMonth ? '' : nextDue(b.extra.dueDay || 1, todayKey(), yearly(b) ? b.extra.dueMonth : 0));
+const dueOf = (b) => (yearly(b) && !b.extra.dueMonth ? '' : nextUnpaid(billDue(b)));
 
 function bills() {
   const all = kind('bill').map((b) => ({ b, due: dueOf(b) })).sort((x, y) => (x.due || '9').localeCompare(y.due || '9'));
@@ -241,6 +240,11 @@ Object.assign(actions, {
     const last = days()[0];
     if (last?.date.slice(0, 10) === today) openEditor(last);
     else openNew({ type: 'finance', title: `Net worth ${today}`, date: today, extra: { kind: 'networth', accounts: structuredClone(accounts()) } });
+  },
+  // Crossing off a bill or a card on Today or the calendar.
+  paid({ dataset: { k } }) {
+    const was = isPaid(k);
+    act(was ? 'Back on the list' : 'Marked as paid', () => setPaid(k, !was));
   },
   budget({ dataset }) {
     budgetMonth = addMonths(`${monthShown()}-01`, Number(dataset.n)).slice(0, 7);

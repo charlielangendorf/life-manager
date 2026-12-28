@@ -127,6 +127,28 @@ assert.equal(store.all().some((e) => e.title === 'Dentist'), false);
 sync.markAllDirty('Everything');
 await sync.flush();
 assert.equal(commits.some((c) => c.startsWith('calendar.json')), false);
+
+// ---- a fresh copy of the calendar is asked for, but not over and over ----
+const asked = () => commits.filter((c) => c.startsWith('calendar-ask.json')).length;
+await sync.asking;
+assert.equal(asked(), 1);
+assert.equal(sync.status, 'saved');
+sync.calendarAt = 0;
+await sync.pullCalendar();
+await sync.asking;
+assert.equal(asked(), 1);
+sync.askedAt = 0; // another device: it sees that this one asked just now
+assert.equal(await sync.askCalendar(), true);
+assert.equal(asked(), 1);
+write('calendar-ask.json', { at: new Date(Date.now() - 31 * 60000).toISOString() });
+sync.askedAt = 0;
+assert.equal(await sync.askCalendar(), true);
+assert.equal(asked(), 2);
+write('calendar-ask.json', { at: 'nonsense' });
+sync.askedAt = 0;
+beforeReply = () => write('calendar-ask.json', { at: 'someone else got there first' });
+assert.equal(await sync.askCalendar(), false);
+assert.equal(sync.status, 'saved'); // never shown as trouble with saving
 files.set('calendar.json', { sha: 'bad', text: '{oops' });
 sync.calendarAt = 0;
 assert.equal(await sync.pull(), true);

@@ -2,11 +2,12 @@
 // Clicks are handled in one place (app.js): an element with data-do="move"
 // runs actions.move, wherever it is.
 import { store, loadSettings, saveSettings } from './store.js';
-import { esc, cap, clock, pad, relDay, shortDay, plural, timeOf, todayKey, addDays, safeUrl, hostOf } from './utils.js';
+import { esc, cap, clock, pad, relDay, shortDay, plural, timeOf, todayKey, addDays, safeUrl, hostOf, dollars } from './utils.js';
 import { repeatLabel } from './models.js';
 import { dayOf, whenOf, deadlineOf, doneDay, isOpen, isPast, isStar, spanOf, itemsOn, byTime, projectNames, slug, inProject, inPlace } from './plan.js';
 import { googleOn, calendars } from './google.js';
 import { colorOf } from './colors.js';
+import { duesOn } from './dues.js';
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -30,6 +31,7 @@ export const ICON = {
   calendar: svg(18, '<rect x="3" y="4" width="16" height="15" rx="3"/><path d="M3 9h16M7.5 2v4M14.5 2v4"/>'),
   flag: svg(13, '<path d="M5 20V3M5 4h12l-3 4.5 3 4.5H5"/>', 2.2),
   repeat: svg(18, '<path d="M4 11a7 7 0 0 1 12-5l2 2M18 4v4h-4M18 11a7 7 0 0 1-12 5l-2-2M4 18v-4h4"/>'),
+  card: svg(15, '<rect x="2" y="4.5" width="18" height="13" rx="2.5"/><path d="M2 9.5h18"/>', 2),
   close: svg(18, '<path d="M5 5l12 12M17 5L5 17"/>', 2),
   plus: svg(22, '<circle cx="11" cy="11" r="9.4"/><path d="M11 7v8M7 11h8"/>', 1.6),
   up: svg(18, '<path d="M5 13.5l6-6 6 6"/>', 2),
@@ -169,7 +171,7 @@ export function tintClass(p) {
 }
 const eventIcon = (p) => `<span class="dot ${tintClass(p) && `tinted ${tintClass(p)}`}">${ICON.calendar}</span>`;
 
-const projectTag = (e) => (e.project
+export const projectTag = (e) => (e.project
   ? `<a class="pj ${projectClass(e.project)}" href="${esc(projectHref(e.project))}">${esc(e.project)}</a>` : '');
 
 // ---- rows ----
@@ -218,6 +220,7 @@ function subtasks(e) {
 // One task or event. `day` is the day whose list it's in, so the date isn't
 // repeated there. A ghost is a coming repeat, which can't be crossed off yet.
 export function row(e, { day = '', start, ghost = false, tag = true, due = false } = {}) {
+  if (e.type === 'due') return dueRow(e, day);
   const open = isOpen(e);
   const event = e.type === 'event';
   const late = open && !event && dayOf(e) && dayOf(e) < todayKey() && !day;
@@ -240,6 +243,16 @@ export function row(e, { day = '', start, ghost = false, tag = true, due = false
     ${box}<div class="what"><button type="button" class="ttl" data-do="open">${title}</button>${under}${count}</div>
     ${movable ? `<button type="button" class="mv" data-do="move" aria-label="Move ${title} to another day" title="Move to another day">${ICON.calendar}</button>` : ''}
     ${tag ? projectTag(e) : ''}${names}</li>`;
+}
+
+// A bill or a card on the day it's due. Crossing it off means it's paid.
+function dueRow({ id, title, status, due }, day) {
+  const paid = status === 'done';
+  const cost = Number(due.amount) ? dollars(due.amount) : '';
+  const when = paid ? 'paid' : due.date > day ? `due ${relDay(due.date)}` : 'due';
+  return `<li class="row ${paid ? 'done' : ''}" data-do="${due.card ? 'balances' : 'open'}" data-id="${esc(id)}">
+    <button type="button" class="box" data-do="paid" data-k="${esc(due.key)}" aria-pressed="${paid}" aria-label="Mark ${esc(title)} as paid"></button><div class="what"><button type="button" class="ttl" data-do="${due.card ? 'balances' : 'open'}">${esc(title)}</button><span class="when">${esc(cap(`${cost} ${when}`.trim()))}</span></div>
+    <span class="aside">${due.card ? 'Card' : 'Bill'}</span></li>`;
 }
 
 export const rows = (list, options = {}) => (list.length ? `<ul>${list.map((e) => row(e, options)).join('')}</ul>` : '');
@@ -267,13 +280,14 @@ function googleRow(e, { day, start }) {
     ${calendars().length > 1 ? `<span class="aside">${esc(cal.name)}</span>` : ''}</li>`;
 }
 
-// Everything on one day: the planner's own items and Google's events together.
-export const onDay = (day) => [...itemsOn(store.entities, day), ...googleOn(day)].sort(byTime);
+// Everything on one day: the planner's own items, Google's events and what has
+// to be paid. `soon` adds what's due in the next few days, for Today.
+export const onDay = (day, soon) => [...itemsOn(store.entities, day), ...googleOn(day), ...duesOn(day, soon)].sort(byTime);
 export const finished = (p) => !p.e.google && !isOpen(p.e);
 // Whole-day ones, like a holiday, share one quiet line instead of a row each.
 // What's crossed off is left to doneFold.
-export const dayRows = (day) => {
-  const list = onDay(day).filter((p) => !finished(p));
+export const dayRows = (day, soon) => {
+  const list = onDay(day, soon).filter((p) => !finished(p));
   const whole = list.filter((p) => p.e.google && !timeOf(p.e.date));
   const rest = list.filter((p) => !whole.includes(p));
   return (whole.length ? `<p class="whole">All day: ${whole.map((p) => `<button type="button" ${googleDoes(p.e, day)}>${esc(p.e.title)}</button>`).join(', ')}</p>` : '')
@@ -312,6 +326,6 @@ export function fold(key, label, count, html) {
 
 // Finished things take one short line until they're asked for.
 export const doneFold = (list, options) => fold('done', 'Crossed off', list.length, `<div class="tight">${rows(list, options)}</div>`);
-export const doneOn = (day) => doneFold(onDay(day).filter(finished).map((p) => p.e), { day });
+export const doneOn = (day, soon) => doneFold(onDay(day, soon).filter(finished).map((p) => p.e), { day });
 
 export const toggleFold = (key) => (unfolded.delete(key) || unfolded.add(key));

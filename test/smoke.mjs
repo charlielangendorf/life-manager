@@ -237,7 +237,7 @@ assert.deepEqual(takeLines('\nx', 0), { names: [], text: 'x', at: 0 });
 assert.deepEqual(takeLines('3 eggs', 2), { names: ['3 eggs'], text: '', at: 0 });
 
 // ---- bold, italic and underline in notepads ----
-const { padHtml, linesHtml, readPad, cutMarks, slicePad } = await import('../src/marks.js');
+const { padHtml, pieceHtml, hasBullets, readPad, cutMarks, slicePad } = await import('../src/marks.js');
 // Just enough of a page to read back: tags, text and one style.
 function tree(html) {
   const root = { nodeType: 1, nodeName: 'DIV', childNodes: [] };
@@ -268,6 +268,8 @@ for (const [text, marks] of [
   ['Buy <b>tape</b> & "glue"', [[4, 15, 'b']]],
   ['bold and both', [[0, 13, 'b'], [9, 13, 'u']]],
   ['one two three', [[0, 7, 'b'], [4, 13, 'i']]],
+  ['To get\n- tape\n- \n- glue\nafter -5 - and', [[9, 13, 'b'], [19, 21, 'u']]],
+  ['- one\n  - two\n  - three\n- four', [[10, 13, 'b']]],
 ]) assert.deepEqual(readPad(tree(padHtml(text, marks))), { text, marks, at: [] });
 assert.equal(padHtml('a<script>', [[0, 1, 'script'], [0, 1, 'b'], 'x']), '<div><b>a</b>&#60;script&#62;</div>');
 assert.equal(padHtml('ab\ncd', [[1, 4, 'u']]), '<div>a<u>b</u></div><div><u>c</u>d</div>'); // across two lines
@@ -277,7 +279,14 @@ const [, gap, end] = page.childNodes;
 assert.deepEqual(readPad(page, [[gap, 0], [gap, 1], [end.childNodes[1].childNodes[0], 1], [page, 0], [page, 2]]).at, [4, 4, 7, 0, 5]);
 assert.deepEqual(cutMarks([[0, 3, 'b'], [5, 9, 'u'], [2, 12, 'i']], 4, 10), [[0, 3, 'b'], [2, 6, 'i']]);
 assert.deepEqual(slicePad({ text: 'one two', marks: [[0, 5, 'b'], [6, 7, 'u']] }, 4, 6), { text: 'tw', marks: [[0, 1, 'b']] });
-assert.deepEqual(linesHtml('a\nb', []), ['a', 'b']);
+assert.equal(padHtml('- a\n  - b\n- c\nd', []), '<ul><li>a</li><ul><li>b</li></ul><li>c</li></ul><div>d</div>');
+assert.equal(padHtml('      - a\n* b\n-c', []), '<ul><li>a</li><li>b</li></ul><div>-c</div>');
+assert.equal(reads('<ul><li>a<ul><li>b</li></ul></li><li><div>c</div></li><li><br></li></ul>d'), '- a\n  - b\n- c\n- \nd');
+assert.equal(reads('<div>x<ul><li>a<br></li></ul></div>'), 'x\n- a');
+const items = tree('<ul><li>one</li><li>two</li></ul>');
+assert.deepEqual(readPad(items, [[items.childNodes[0].childNodes[1], 0], [items.childNodes[0].childNodes[1].childNodes[0], 3]]).at, [8, 11]);
+assert.deepEqual([pieceHtml('a & b', [[0, 1, 'b']]), pieceHtml('- a')], ['<b>a</b> &#38; b', '<ul><li>a</li></ul>']);
+assert.deepEqual([hasBullets('x\n- y'), hasBullets('x-y\n-5')], [true, false]);
 
 // ---- money ----
 const m = await import('../src/money.js');
@@ -326,5 +335,39 @@ assert.deepEqual(tinted(pickColor(pickColor(pickColor({}, mon, 3, true), tue, 5,
 assert.deepEqual(pickColor(pickColor({}, mon, 3, true), mon, null, true), {});                // the usual color again
 assert.deepEqual(pickColor({}, { e: { id: 'e9' }, start: T }, 2, true), { e9: { all: 2 } });  // the planner's own go by id
 assert.equal(store.fileForEntity(store.get('event-colors')), 'projects.json');
+
+// ---- bills and cards on the days they're due ----
+const { duesOn, setPaid, nextUnpaid, billDue } = await import('../src/dues.js');
+const today = u.todayKey(); // bills start on the day they're added, so this needs the real one
+const payday = u.addDays(today, 2);
+const dueDay = Number(payday.slice(8));
+const later = m.nextDue(dueDay, u.addDays(payday, 1));
+const phone = store.add({ type: 'finance', title: 'Phone', extra: { kind: 'bill', amount: 35, cadence: 'monthly', dueDay } });
+store.add({ type: 'finance', title: 'Domain', extra: { kind: 'bill', amount: 12, cadence: 'yearly', dueDay } }); // no month given, so no date
+store.add({ type: 'finance', title: 'Balances', date: today, extra: { kind: 'networth', accounts: [
+  { id: 'c1', name: 'Visa', amount: 200, owed: true, dueDay }, { id: 'c2', name: 'Empty', amount: 0, owed: true, dueDay }, { id: 'c3', name: 'Checking', amount: 5 },
+] } });
+const dues = (day, soon) => duesOn(day, soon).map((i) => `${i.e.title} ${i.e.status}`);
+assert.deepEqual([dues(today), dues(today, true)], [[], ['Phone todo', 'Visa todo']]); // Today mentions them a few days ahead
+assert.deepEqual([dues(payday), dues(later)], [['Phone todo', 'Visa todo'], ['Phone todo']]); // a card only for its next date
+assert.deepEqual(dues(u.addMonths(payday, -2)), []); // not from before it was added
+for (const id of [phone.id, 'c1']) setPaid(`${id} ${payday}`, true);
+assert.deepEqual([dues(payday), dues(later)], [['Phone done', 'Visa done'], ['Phone todo', 'Visa todo']]);
+assert.deepEqual(dues(today, true), ['Phone done', 'Visa done']); // crossed off for the rest of today
+assert.equal(nextUnpaid(billDue(phone)), later);
+setPaid(`${phone.id} ${payday}`, false);
+assert.equal(nextUnpaid(billDue(phone)), payday);
+assert.equal(store.fileForEntity(store.get('paid-dues')), 'projects.json');
+
+// ---- what Today offers from the projects ----
+const wish = (title, project, extra = {}, o = {}) => createEntity({ type: 'task', title, project, extra, ...o });
+const wishes = [
+  wish('a1', 'A'), wish('a2', 'A', { deadline: u.addDays(T, 9) }), wish('a3', 'A'), wish('b1', 'B'), wish('loose', null),
+  wish('dated', 'B', {}, { dueDate: T }), wish('done', 'B', {}, { status: 'done' }), wish('due now', 'B', { deadline: T }),
+];
+const offer = (page, size) => p.nextUp(wishes, ['A', 'B'], page, size, T).list.map((e) => e.title);
+assert.deepEqual([offer(0, 3), offer(1, 3), offer(2, 3)], [['a2', 'b1', 'loose'], ['a1', 'a3'], ['a2', 'b1', 'loose']]);
+assert.equal(p.nextUp(wishes, ['A', 'B'], 0, 3, T).count, 5);
+assert.deepEqual(p.nextUp([], []), { list: [], count: 0 });
 
 console.log('All smoke tests passed.');

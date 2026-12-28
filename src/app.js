@@ -147,12 +147,13 @@ function search(text) {
     label: e.type === 'journal' ? (e.notes || e.title).slice(0, 80) : e.title,
     note: e.type === 'task' ? (!isOpen(e) ? 'done' : dayOf(e) ? relDay(dayOf(e)) : 'no date')
       : (WHERE[e.type] || '') + (isPaper(e) ? ` in ${e.project}` : ''),
-    at: [e.title, e.notes, e.project, e.extra?.url, e.extra?.author, ...Object.values(e.extra?.review || {}), ...(e.extra?.items || []).map((i) => i.title), ...(e.tags || [])].join(' '),
+    inside: [...(e.extra?.subtasks || []), ...(e.extra?.milestones || [])].map((s) => s.title || '').find((t) => q && t.toLowerCase().includes(q)),
+    at: [e.title, e.notes, e.project, e.extra?.url, e.extra?.author, ...Object.values(e.extra?.review || {}), ...['items', 'subtasks', 'milestones'].flatMap((k) => e.extra?.[k] || []).map((i) => i.title), ...(e.tags || [])].join(' '),
     open: isOpen(e),
   })).sort((a, b) => b.open - a.open);
   const google = q ? findGoogle(q, todayKey()).map(({ e, day }) => ({ label: e.title, note: relDay(day), day, at: `${e.title} ${e.google.where}` })) : [];
   const found = (q ? [...items, ...names, ...pages, ...google] : [...pages, ...names]).filter((x) => x.at.toLowerCase().includes(q)).slice(0, 12);
-  $('#found').innerHTML = found.map((x) => `<li class="row"><button type="button" class="ttl" data-do="goto" data-to="${esc(x.to || '')}" data-found="${esc(x.id || '')}" data-day="${x.day || ''}">${esc(x.label)}</button><span class="aside">${esc(x.note)}</span></li>`).join('') || '<li class="note">Nothing matches.</li>';
+  $('#found').innerHTML = found.map((x) => `<li class="row"><button type="button" class="ttl" data-do="goto" data-to="${esc(x.to || '')}" data-found="${esc(x.id || '')}" data-day="${x.day || ''}">${esc(x.label)}</button><span class="aside">${esc(x.inside && !x.label.toLowerCase().includes(q) ? x.inside : x.note)}</span></li>`).join('') || '<li class="note">Nothing matches.</li>';
 }
 $('#plus').onclick = () => openAdd();
 $('#find').onclick = openSearch;
@@ -292,7 +293,7 @@ document.addEventListener('input', (ev) => {
   const el = ev.target;
   if (el.tagName === 'TEXTAREA') grow(el);
   if (el.id === 'q') search(el.value);
-  else if (el.dataset.save === 'note') savePad(el, ev.inputType === 'insertFromDrop');
+  else if (el.dataset.save === 'note') savePad(el, ev);
   else if (el.dataset.save) saveText(el);
   else if (el.id === 'mvd') {
     if (el.value < '2000') return; // still typing the year

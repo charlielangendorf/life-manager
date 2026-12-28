@@ -96,6 +96,19 @@ export function lateItems(entities, today = todayKey()) {
 
 export const undated = (entities) => entities.filter((e) => isItem(e) && isOpen(e) && !dayOf(e));
 
+// A few tasks without a date to choose from, taking the projects in turn.
+// `page` moves on to the next few. Ones already on Today's list, because their
+// deadline has come, are left out.
+export function nextUp(entities, names, page = 0, size = 4, today = todayKey()) {
+  const pool = undated(entities).filter((e) => e.type === 'task' && !(deadlineOf(e) && deadlineOf(e).slice(0, 10) <= today));
+  const first = (a, b) => (deadlineOf(a) || '9').localeCompare(deadlineOf(b) || '9') || isStar(b) - isStar(a);
+  const lines = [...names, ''].map((name) => pool.filter((e) => (name ? inProject(e, name) : !e.project)).sort(first));
+  const all = [];
+  for (let n = 0; lines.some((l) => l[n]); n += 1) for (const l of lines) if (l[n]) all.push(l[n]);
+  const from = (page % Math.max(1, Math.ceil(all.length / size))) * size;
+  return { list: all.slice(from, from + size), count: all.length };
+}
+
 export const doneSince = (entities, from) => entities
   .filter((e) => e.type === 'task' && !isOpen(e) && doneDay(e) >= from)
   .sort((a, b) => doneDay(b).localeCompare(doneDay(a)));

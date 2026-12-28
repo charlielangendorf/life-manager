@@ -4,6 +4,7 @@
 import { addDays, dateKey, pad, timeOf } from './utils.js';
 
 export const CALENDAR_FILE = 'calendar.json';
+export const ASK_FILE = 'calendar-ask.json'; // saving this one makes the job run
 const KEY = 'lifeman.google.v1'; // the last copy, for when there's no connection
 
 let doc = null;

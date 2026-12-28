@@ -30,7 +30,8 @@ function googleHelp() {
   const list = calendars();
   const names = list?.map((c) => c.name).filter(Boolean).join(', ');
   return `<h2>Google Calendar</h2>
-    <p class="sub">${list ? `Showing ${names ? esc(names) : 'your events'}. Changes over there arrive within the hour.` : 'Your events can show up next to your tasks. They stay read-only here.'}</p>
+    <p class="sub">${list ? `Showing ${names ? esc(names) : 'your events'}. New events are copied when you open the app, which takes a minute or two.` : 'Your events can show up next to your tasks. They stay read-only here.'}</p>
+    ${list ? '<p><button type="button" class="lnk" data-do="askcalendar">Get new events now</button></p>' : ''}
     <details><summary>${list ? 'Change or add a calendar' : 'Set it up'}</summary><ol class="steps">
       <li>On a computer, open <a href="https://calendar.google.com/calendar/r/settings" target="_blank" rel="noopener">Google Calendar settings</a>, choose your calendar on the left, and copy its <b>Secret address in iCal format</b>.</li>
       <li>Open ${link('/settings/secrets/actions', 'your data repo’s secrets')} and save it as <b>CALENDAR_URLS</b>. For more than one calendar, put each address on its own line.</li>
@@ -108,6 +109,9 @@ export async function importFile(input) {
 }
 
 Object.assign(actions, {
+  async askcalendar() {
+    toast(await sync.askCalendar(60000) ? 'New events will show up in a minute or two' : 'That didn’t work. Try again in a moment');
+  },
   theme({ dataset }) {
     saveSettings({ theme: dataset.k });
     applyTheme();

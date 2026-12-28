@@ -1,29 +1,51 @@
 // Bold, italic and underline in notepads. The writing itself stays plain text,
 // and next to it goes a list of which parts are marked: [from, to, 'b'].
 // So nothing that's stored is ever used as HTML, and search, exports and
-// "Make this line a task" only ever see the text.
+// "Make this line a task" only ever see the text. A bullet is a line that starts
+// with "- ", with two more spaces in front for each step further in.
 import { esc } from './utils.js';
 
 const KINDS = ['b', 'i', 'u'];
 const TAG = { B: 'b', STRONG: 'b', I: 'i', EM: 'i', U: 'u' };
 const BLOCK = /^(DIV|P|LI|UL|OL|H[1-6]|BLOCKQUOTE|PRE)$/;
+const BULLET = /^(\s*)[-*•](?:\s+|$)/;
+export const hasBullets = (text) => text.split('\n').some((line) => BULLET.test(line));
 
-// The HTML of each line.
-export function linesHtml(text, marks) {
+// Each line's HTML, and how far in it is if it's a bullet (-1 if it isn't).
+function linesOf(text, marks) {
   const on = (Array.isArray(marks) ? marks : []).filter((m) => Array.isArray(m) && KINDS.includes(m[2]));
   let next = 0;
   return text.split('\n').map((line) => {
-    const from = next;
-    const to = from + line.length;
+    const [start, spaces] = BULLET.exec(line) || ['', null];
+    const from = next + start.length;
+    const to = next + line.length;
     next = to + 1;
     const edges = [...new Set([from, to, ...on.flatMap(([a, b]) => [a, b]).filter((x) => x > from && x < to)])].sort((a, b) => a - b);
-    return edges.slice(1).map((end, n) => KINDS
+    const html = edges.slice(1).map((end, n) => KINDS
       .filter((k) => on.some(([a, b, kind]) => kind === k && a <= edges[n] && b >= end))
-      .reduce((html, k) => `<${k}>${html}</${k}>`, esc(text.slice(edges[n], end)))).join('');
+      .reduce((inner, k) => `<${k}>${inner}</${k}>`, esc(text.slice(edges[n], end)))).join('');
+    return { html, depth: spaces === null ? -1 : Math.floor(spaces.length / 2) };
   });
 }
 
-export const padHtml = (text, marks) => (text ? linesHtml(text, marks).map((line) => `<div>${line || '<br>'}</div>`).join('') : '');
+export function padHtml(text, marks) {
+  if (!text) return '';
+  let out = '';
+  let open = 0; // lists we're inside
+  const go = (n) => {
+    for (; open > n; open -= 1) out += '</ul>';
+    for (; open < n; open += 1) out += '<ul>';
+  };
+  for (const { html, depth } of linesOf(text, marks)) {
+    go(depth < 0 ? 0 : Math.min(depth, open) + 1);
+    out += depth < 0 ? `<div>${html || '<br>'}</div>` : `<li>${html || '<br>'}</li>`;
+  }
+  go(0);
+  return out;
+}
+
+// The same for putting into a line that's there already.
+export const pieceHtml = (text, marks) => (text.includes('\n') || hasBullets(text) ? padHtml(text, marks) : linesOf(text, marks)[0].html);
 
 function kindsIn({ nodeName, style }, around) {
   const on = new Set(around);
@@ -36,12 +58,13 @@ function kindsIn({ nodeName, style }, around) {
 }
 
 // Read back what a browser has made of a notepad while someone typed in it:
-// loose text, <div>s and <br>s. `spots` are places in it, as [node, offset];
+// loose text, <div>s, <br>s and lists. `spots` are places in it, as [node, offset];
 // `at` says where in the text they are.
 export function readPad(root, spots = []) {
   let text = '';
   let begun = false; // there's a line at all
   let due = false;   // whatever comes next starts a new line
+  let fresh = false; // a bullet has just begun, with nothing in it yet
   const marks = [];
   const last = {};
   const at = spots.map(() => 0);
@@ -50,6 +73,7 @@ export function readPad(root, spots = []) {
   const start = () => {
     if (due) text += '\n';
     due = false;
+    fresh = false;
     begun = true;
   };
   const endLine = () => {
@@ -65,7 +89,7 @@ export function readPad(root, spots = []) {
       else marks.push(last[k] = [from, text.length, k]);
     }
   };
-  const walk = (node, around) => {
+  const walk = (node, around, depth) => {
     if (node.nodeType === 3) {
       const base = here();
       spot(node, null, (o) => base + o);
@@ -80,18 +104,24 @@ export function readPad(root, spots = []) {
       return;
     }
     const block = node !== root && BLOCK.test(node.nodeName);
-    if (block && begun) due = true;
+    if (block && begun && !fresh) due = true;
+    if (node.nodeName === 'LI') {
+      start();
+      text += `${'  '.repeat(Math.max(0, depth - 1))}- `;
+      fresh = true;
+    }
+    const inner = depth + (/^[UO]L$/.test(node.nodeName) ? 1 : 0);
     const kinds = kindsIn(node, around);
     const kids = [...node.childNodes];
     kids.forEach((kid, n) => {
       spot(node, n, here);
-      walk(kid, kinds);
+      walk(kid, kinds, inner);
     });
     // A <br> at the very end only holds the line open; it doesn't start another.
     spot(node, kids.length, () => here() - (kids.at(-1)?.nodeName === 'BR' ? 1 : 0));
     if (block && begun) due = true;
   };
-  walk(root, []);
+  walk(root, [], 0);
   return { text, marks, at };
 }
 

@@ -222,6 +222,7 @@ button.when:hover { color: var(--ink); }
 .pj, .aside { flex: none; max-width: 40%; display: flex; align-items: center; gap: 8px; height: 44px; padding-inline-start: 12px; font-size: var(--small); color: var(--dim); white-space: nowrap; text-decoration: none; }
 .pj::after { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--pc); flex: none; }
 .pj:hover { color: var(--ink); }
+#found .aside { display: block; line-height: 44px; overflow: hidden; text-overflow: ellipsis; }
 .edge { flex: none; padding-inline-start: 14px; font-size: var(--small); }
 .mv { width: 40px; height: 44px; flex: none; display: grid; place-items: center; color: var(--dim); }
 .mv:hover { color: var(--ink); }
@@ -251,6 +252,10 @@ button.when:hover { color: var(--ink); }
 .tight .row { padding-block: 0; border: 0; font-size: 15px; }
 .tight .what { display: flex; flex-wrap: wrap; column-gap: 12px; }
 .tight .mv { display: none; }
+
+.take { width: 36px; height: 44px; flex: none; display: grid; align-items: center; justify-items: start; color: var(--acc); }
+.take:hover { color: var(--ink); }
+.picks .fold { margin-top: 12px; }
 
 .fold { display: flex; gap: 9px; align-items: center; min-height: 44px; margin-top: 20px; font-weight: 700; }
 .fold span { color: var(--dim); font-weight: 400; }
@@ -304,6 +309,7 @@ main:has(.cols.two) { max-width: 1180px; }
 .pad { background: var(--patch); color: var(--patch-ink); border: 0; border-radius: var(--r); padding: 14px 18px; margin-top: 12px; min-height: 124px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pad[data-blank]::before { content: attr(data-hint); float: left; height: 0; pointer-events: none; color: color-mix(in srgb, var(--patch-ink) 82%, transparent); }
 .pad u { text-underline-offset: 3px; }
+.pad ul { list-style: disc; padding-inline-start: 1.25em; }
 .slim { display: flex; align-items: center; min-height: 52px; color: var(--dim); }
 .slim b { flex: none; width: 36px; font-size: 26px; font-weight: 400; line-height: 1; color: var(--acc); padding-inline-start: 3px; }
 .slim input { flex: 1; height: 44px; border: 0; padding: 0; background: none; outline: 0; }
@@ -364,6 +370,7 @@ main:has(.month, .week) { max-width: 1240px; }
 .cell.out > * { opacity: .55; }
 .num::after { content: ''; position: absolute; inset: 0; } /* anywhere on the day chooses it */
 .num b { font-weight: 400; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; }
+.num b.first { width: fit-content; padding-inline: 9px; border-radius: 15px; white-space: nowrap; font-weight: 700; }
 .cell .plus { position: absolute; z-index: 1; top: 1px; right: 0; width: 34px; height: 36px; }
 .cell:not(.out) .plus:not(:hover, :focus-visible) { opacity: .7; }
 :is(.cell, .wd) .plus { color: var(--dim); }
@@ -569,6 +576,7 @@ dialog h1 { margin: 6px 0; font: 700 26px/1.2 var(--body); }
   .month > small { text-align: center; padding-inline: 0; }
   .cell { min-height: 58px; align-items: center; gap: 4px; padding: 5px 0 0; border: 0; border-radius: 4px; }
   .num b { width: 34px; height: 34px; }
+  .num b.first { padding-inline: 5px; font-size: 15px; }
   .line .c-date { order: 1; flex: 0 0 calc(100% - 68px); margin-inline-start: 30px; } /* on its own line, under the name */
   .line .c-number { flex-basis: 74px; }
   .line input.c-number { padding-inline: 8px; }
