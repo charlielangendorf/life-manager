@@ -85,11 +85,47 @@ Generate new token**:
 ### 4. Connect
 
 Open the app, go to **Settings**, fill in your username, the private repo and the
-token, and press **Connect**. Do this once on each device. The token is kept in that
-browser's storage. It is never committed, never shown again and only ever sent to
-`api.github.com`.
+token, and press **Connect**. Do this once on each device, or set up a login (next). The
+token is kept in that browser's storage. It is never committed and never shown again, and
+without a login it's only ever sent to `api.github.com`.
 
-### 5. Google Calendar (optional)
+### 5. Login (optional)
+
+With a login, a new device needs only your email and password instead of the token. GitHub
+Pages can't check passwords, so a free [Firebase](https://console.firebase.google.com)
+project does. It keeps one small record, the name of your data repo and the token, and
+hands it to a device that signs in. Your tasks, notes and the rest never go there.
+
+1. Create a project. It doesn't need Google Analytics.
+2. **Authentication → Sign-in method**: turn on **Email/Password**. Under **Users**, add
+   yourself with a long password you don't use anywhere else: it guards the token. Under
+   **Settings → User actions**, turn off creating accounts, as yours is the only one.
+3. **Firestore Database**: create one in production mode, then publish these **Rules**,
+   which let each person read only their own record:
+
+   ```
+   rules_version = '2';
+   service cloud.firestore {
+     match /databases/{database}/documents {
+       match /connections/{user} {
+         allow read, write: if request.auth != null && request.auth.uid == user;
+       }
+     }
+   }
+   ```
+
+4. **Project settings → Your apps**: add a web app and copy its `apiKey` and `projectId`
+   into [`src/config.js`](src/config.js). They only say which project to ask, and
+   [Google says](https://firebase.google.com/docs/projects/api-keys) they're fine in public
+   code. The password and the token are what must stay out of it.
+5. In the app's **Settings**, sign in on a device that's connected already. From then on
+   the others only need to sign in.
+
+When the token runs out, put the new one in on any one device and the rest pick it up.
+**Sign out** also takes the planner off that device. If a device is lost, delete the token
+on GitHub and make a new one: changing the password alone doesn't cut that device off.
+
+### 6. Google Calendar (optional)
 
 Your Google events can appear next to your tasks, read-only. A small job in the
 **private** data repo copies them, so the app needs no Google sign-in. The app asks for a
@@ -162,6 +198,7 @@ Run the tests, which need only Node and never touch the network:
 node test/smoke.mjs
 node test/sync.mjs
 node test/calendar.mjs
+node test/login.mjs
 ```
 
 ```
@@ -178,6 +215,7 @@ src/
   views/         what each page shows
   store.js       the data: saving, undoing, merging
   github.js      sync
+  login.js       signing in with an email and password; config.js says where
   google.js      events copied from Google Calendar
   daygrid.js     where things go in the calendar's week
   colors.js      colors picked for events; tint.js is what they're picked from

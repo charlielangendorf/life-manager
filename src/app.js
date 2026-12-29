@@ -19,7 +19,8 @@ import { calendarPage, calendar, moveNow } from './views/calendar.js';
 import { habits, addHabit } from './views/habits.js';
 import { notebook, pageList, pageOf, addToPage, saveText } from './views/notebook.js';
 import { closeMoneyAdd } from './views/money.js';
-import { settings, connect, importFile } from './views/settings.js';
+import { settings, connect, logIn, importFile } from './views/settings.js';
+import { loginReady } from './login.js';
 
 const PAGES = { today, upcoming, calendar: calendarPage, tasks: byProject, project, habits, notebook, settings };
 
@@ -309,13 +310,13 @@ document.addEventListener('change', (ev) => {
   else editorInput(ev.target, { leaving: true });
 });
 
-const FORMS = { habit: addHabit, github: connect, name: nameGiven, item: addItem, date: addDate };
+const FORMS = { habit: addHabit, github: connect, login: logIn, name: nameGiven, item: addItem, date: addDate };
 document.addEventListener('submit', (ev) => {
   const { form } = ev.target.dataset;
   if (!form) return;
   ev.preventDefault();
   (FORMS[form] || addToPage)(ev.target);
-  if (!['github', 'name'].includes(form)) $('[data-first]', main)?.focus();
+  if (!['github', 'login', 'name'].includes(form)) $('[data-first]', main)?.focus();
 });
 
 // ---- keys ----
@@ -393,7 +394,7 @@ document.addEventListener('dragend', () => {
 // ---- keeping up to date ----
 
 const MESSAGE = {
-  local: () => 'Saved on this device only. Connect GitHub to keep a copy.',
+  local: () => `Saved on this device only. ${loginReady() ? 'Sign in' : 'Connect GitHub'} to keep a copy.`,
   offline: () => 'Offline. Changes are saved here and will go up later.',
   error: (detail) => `Not saved to GitHub yet. ${detail}.`,
 };

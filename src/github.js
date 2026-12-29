@@ -44,6 +44,7 @@ class GitHubSync {
     this.askedAt = 0;    // when a fresh copy of Google Calendar was last asked for
     this.asking = null;
     this.askTimer = null;
+    this.renew = null;   // looks for a newer token, if there's a login (login.js)
     this.retryTimer = null;
     this.pushSoon = debounce(() => this.push(), PUSH_DELAY);
 
@@ -164,6 +165,11 @@ class GitHubSync {
     }
   }
 
+  // Whether there's now a different token to try.
+  async renewed() {
+    return Boolean(await this.renew?.().catch(() => false));
+  }
+
   // Send anything waiting, then fetch if the last look was a while ago.
   async refresh(maxAge = 60000) {
     if (!this.configured() || this.pulling) return;
@@ -188,7 +194,7 @@ class GitHubSync {
     const results = await Promise.all(DATA_FILES.map(async (file) => ({ file, ...(await this.fetchFile(file)) })));
     const has = (...codes) => results.some((r) => codes.includes(r.status));
     if (has(0)) return this.fail('Couldn’t reach GitHub');
-    if (has(401)) return this.fail('GitHub didn’t accept the token');
+    if (has(401)) return (await this.renewed()) ? this.doPull() : this.fail('GitHub didn’t accept the token');
     if (has(-1)) return this.fail('A data file on GitHub can’t be read');
     const odd = results.find((r) => r.status !== 200 && r.status !== 404);
     if (odd) return this.fail(`GitHub answered with error ${odd.status}`);
@@ -346,6 +352,7 @@ class GitHubSync {
         if (fresh.doc) store.mergeRemote(fresh.doc);
         continue;
       }
+      if (res.status === 401 && attempt === 0 && await this.renewed()) continue;
       if (!res.ok) {
         const reason = await res.json().then((j) => j.message).catch(() => '');
         throw new Error(reason || `GitHub answered with error ${res.status}`);

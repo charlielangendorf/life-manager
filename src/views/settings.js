@@ -2,6 +2,7 @@
 import { store, loadSettings, saveSettings } from '../store.js';
 import { sync } from '../github.js';
 import { calendars, setGoogle } from '../google.js';
+import { loginReady, signedIn, signIn, signOut, sendReset, saveConnection, allSaved } from '../login.js';
 import { esc, download, plural, todayKey } from '../utils.js';
 import { $, actions, toast } from '../ui.js';
 
@@ -13,7 +14,7 @@ function applyTheme() {
   else delete document.documentElement.dataset.theme;
 }
 
-const field = (id, label, value, hint, type = 'text') => `<div class="fld"><label for="${id}">${label}</label><input id="${id}" type="${type}" value="${esc(value)}" placeholder="${esc(hint)}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>`;
+const field = (id, label, value, hint, type = 'text', fill = 'off') => `<div class="fld"><label for="${id}">${label}</label><input id="${id}" type="${type}" value="${esc(value)}" placeholder="${esc(hint)}" autocomplete="${fill}" autocapitalize="off" spellcheck="false"></div>`;
 
 function connection() {
   if (!sync.configured()) return 'Not connected. Everything is saved on this device only.';
@@ -39,20 +40,62 @@ function googleHelp() {
       <p class="note">Anyone with that address can read your calendar, so don’t paste it anywhere else, including here.</p></details>`;
 }
 
+function login() {
+  if (!loginReady()) return '';
+  const email = signedIn();
+  if (email) {
+    return `<h2>Login</h2><p class="sub">Signed in as ${esc(email)}. ${sync.configured()
+      ? 'Your other devices only need the same email and password.'
+      : 'Connect to GitHub once, below. After that your email and password are enough on any device.'}</p>
+    <p class="btns"><button type="button" class="chip" data-do="signout">Sign out</button></p>`;
+  }
+  return `<h2>Login</h2><p class="sub">${sync.configured()
+    ? 'Sign in here once, and your other devices will only need your email and password.'
+    : 'Sign in to get your planner on this device.'}</p>
+    <form data-form="login" class="setup">
+      ${field('s-email', 'Email', '', '', 'email', 'username')}
+      ${field('s-pass', 'Password', '', '', 'password', 'current-password')}
+      <p class="btns"><button class="stampbtn">Sign in</button><button type="button" class="lnk" data-do="forgot">Forgot your password?</button></p>
+    </form>`;
+}
+
+export async function logIn() {
+  const [email, password] = [$('#s-email').value.trim(), $('#s-pass').value];
+  if (!email || !password) {
+    toast('Fill in your email and password');
+    return;
+  }
+  const button = $('[data-form=login] .stampbtn');
+  button.disabled = true;
+  try {
+    const now = await signIn(email, password);
+    if (now === 'empty') toast('Signed in. Now connect to GitHub, just this once');
+    else if (now === 'kept') toast('Signed in. Your other devices can sign in too now');
+    else toast(await sync.pull() ? 'Signed in' : sync.statusDetail || 'Signed in, but GitHub didn’t answer');
+    actions.redraw();
+  } catch (err) {
+    toast(err.message);
+    button.disabled = false;
+  }
+}
+
 export function settings() {
   const s = { ...loadSettings(), ...sync.config() };
+  // With a login, the GitHub form is only for the first time or a new token.
+  const [open, close] = loginReady() ? [`<details ${signedIn() && !sync.configured() ? 'open' : ''}><summary>${sync.configured() ? 'Change the connection' : 'Connect with a GitHub token'}</summary>`, '</details>'] : ['', ''];
   return `<h1>Settings</h1>
+    ${login()}
     <h2>GitHub</h2><p class="sub" id="s-state" role="status">${esc(connection())}</p>
-    <form data-form="github" class="setup">
+    ${open}<form data-form="github" class="setup">
       ${field('s-owner', 'Username', s.owner || '', 'your GitHub username')}
       ${field('s-repo', 'Private repo', s.repo || '', 'life-data')}
       ${field('s-token', 'Token', '', s.token ? 'Saved on this device. Paste a new one to replace it.' : 'github_pat_…', 'password')}
       <details ${s.branch || s.dir ? 'open' : ''}><summary>Branch and folder</summary>
       ${field('s-branch', 'Branch', s.branch || '', 'the usual one if blank')}
       ${field('s-dir', 'Folder', s.dir || '', 'the top of the repo if blank')}</details>
-      <p class="btns"><button class="stampbtn">${sync.configured() ? 'Save and reconnect' : 'Connect'}</button>${sync.configured() ? '<button type="button" class="lnk" data-do="disconnect">Disconnect</button>' : ''}</p>
-    </form>
-    <details><summary>How this works</summary><p class="note">Your items are kept as files in a private GitHub repo, and each change is saved there as a commit. Make a fine-grained token on GitHub (Settings, Developer settings, Fine-grained tokens) that can reach only that repo, with Contents set to read and write. The token stays in this browser and is only ever sent to api.github.com.</p></details>
+      <p class="btns"><button class="stampbtn">${sync.configured() ? 'Save and reconnect' : 'Connect'}</button>${sync.configured() && !signedIn() ? '<button type="button" class="lnk" data-do="disconnect">Disconnect</button>' : ''}</p>
+    </form>${close}
+    <details><summary>How this works</summary><p class="note">Your items are kept as files in a private GitHub repo, and each change is saved there as a commit. Make a fine-grained token on GitHub (Settings, Developer settings, Fine-grained tokens) that can reach only that repo, with Contents set to read and write. ${loginReady() ? 'The token is kept in this browser and, if you sign in, with your login at Google Firebase, where only you can read it. Your items never go there.' : 'The token stays in this browser and is only ever sent to api.github.com.'}</p></details>
     ${googleHelp()}
     <h2>Look</h2><div class="opts" role="group" aria-label="Look">${[['system', 'Same as device'], ['light', 'Light'], ['dark', 'Dark']].map(([k, label]) => `<button type="button" class="chip ${(s.theme || 'system') === k ? 'on' : ''}" data-do="theme" data-k="${k}" aria-pressed="${(s.theme || 'system') === k}">${label}</button>`).join('')}</div>
     <h2>Your data</h2><p class="sub">${plural(store.entities.length, 'item')} on this device.</p>
@@ -76,7 +119,9 @@ export async function connect() {
     toast('Fill in the username, repo and token to connect');
     return;
   }
-  toast(await sync.pull() ? 'Connected' : sync.statusDetail || 'That didn’t work');
+  if (!await sync.pull()) toast(sync.statusDetail || 'That didn’t work');
+  else if (!signedIn()) toast('Connected');
+  else await saveConnection().then(() => toast('Connected. Your other devices can sign in now'), (err) => toast(`Connected, but not saved to your login. ${err.message}`));
   actions.redraw();
 }
 
@@ -119,6 +164,24 @@ Object.assign(actions, {
   },
   exportjson: () => download(`life-manager-${todayKey()}.json`, JSON.stringify(store.exportDoc(), null, 2)),
   exportcsv: () => download(`life-manager-${todayKey()}.csv`, toCsv(store.entities), 'text/csv'),
+  async forgot() {
+    const email = $('#s-email').value.trim();
+    if (!email) {
+      toast('Fill in your email first');
+      $('#s-email').focus();
+      return;
+    }
+    await sendReset(email).then(() => toast('If that’s your login, an email with a link is on its way'), (err) => toast(err.message));
+  },
+  async signout() {
+    const saved = await allSaved();
+    if (!window.confirm(saved
+      ? 'Sign out? Your planner is taken off this device and stays on GitHub.'
+      : 'Some changes haven’t reached GitHub yet and would be lost. Sign out anyway?')) return;
+    signOut();
+    actions.redraw();
+    toast('Signed out');
+  },
   async disconnect() {
     if (sync.dirty) await sync.flush();
     if (sync.dirty && !window.confirm('Some changes haven’t reached GitHub yet. Disconnect anyway? They stay on this device.')) return;
