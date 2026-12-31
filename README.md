@@ -10,25 +10,32 @@ goes on GitHub Pages as it is.
 ## What's in it
 
 - **Today**: habits to tick, the day's tasks and events, bills and cards due in the next
-  few days, and a journal box. **Pick from your projects** offers a few tasks that have no
-  date; press one's **+** to do it today
+  few days, and a journal box that lists what you've done so far, so there's something to
+  start from. **Coming up** has every deadline in the next seven days and anything it's
+  time to start on, and says when a week ahead is getting crowded. **Pick from your
+  projects** offers a few tasks that have no date. Press a **+** to do something today
 - **Calendar**: a month or a week, with tasks, bills and Google Calendar events together.
   The month starts at this week, so there are always a few weeks ahead to see. On a
   phone it's a month with the chosen day listed underneath. Open an event to give it a
   color, just that once or every time it repeats
-- **Tasks**: the next 7 days, or everything by project. Drag
-  something to another day, project or heading, or use the calendar button next to it
+- **Tasks**: the next 7 days, or by project, where each shows its next step and the rest
+  opens underneath. Drag something to another day, project or heading, or use the calendar
+  button next to it. Tasks with no date that nobody has touched for a month wait under
+  **Later**
 - **Projects**: each has its own page, made of blocks: headings with tasks, notepads,
   checklists, links and dates (its deadlines, plus any you add; those are on the
   calendar too). **Edit** lets you add, drag, rename and remove blocks, or copy another
   project's layout. The rest of the time there's nothing in the way. Drag projects in
   the sidebar to reorder them, or press **Reorder** under Tasks. The dot by a project's
-  name changes its color
+  name changes its color. A finished one can be put away and brought back
 - **Habits**: five weeks of each habit, or a whole year as dots: green for done, yellow
   for partly, grey for not done. Any past day can be filled in, and a
   missed day never resets anything
-- **Notebook**: week in review, journal, goals with steps, reading, links, money, people
-  and trips. Pages you don't use stay hidden
+- **Week in review**: what you crossed off, and a plan for the next seven days that's
+  already drafted: what's due, a few things left over and a next step for each project, on
+  the days with the most room. Change a day or take something off, then add the rest
+- **Notebook**: journal, goals, reading, links, money, people and trips. Pages you don't
+  use stay hidden. A goal that's part of a project moves along as its tasks get done
 - **Money**: what's in your accounts, what you owe on credit cards and what that leaves,
   bills in the order they're due, and a budget. Type over an underlined number to change
   it, or press a **+** and type a line like `Visa 820 due the 15th` or `Groceries 42.50`.
@@ -47,7 +54,8 @@ A few things that work everywhere:
 - **Subtasks.** Press the arrow by `1 of 3 subtasks` to see them under their task and cross
   them off there. Each task stays open or closed until you change it
 - **A task has a day and, if you like, a deadline.** `essay mon due fri 5pm` plans it for
-  Monday and still says when it has to be finished. It also shows up on the deadline
+  Monday and still says when it has to be finished. It also shows up on the deadline.
+  Without a day of its own it gets one to start by, a few days before, which you can change
 - **Everything can be undone**, from the message at the bottom or with Cmd/Ctrl+Z
 - **Changes save as you type.** There are no Save buttons
 - **Overdue things are sorted once**: done, today, next week, no date or drop
@@ -223,6 +231,7 @@ src/
   dues.js        bills and cards on the days they're due, and which are paid
   marks.js       bold, italic, underline and bullets as text; pad.js is the box you type in
   plan.js        what's on a day, what's late, projects
+  ahead.js       what's coming up, next steps, goals' progress and the drafted week
   parse.js       reading the add line
   models.js      the shape above, and repeats
   habits.js, utils.js

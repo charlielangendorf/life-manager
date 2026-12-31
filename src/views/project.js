@@ -1,16 +1,17 @@
 // A project's own page: blocks in two columns. They can only be moved, renamed
 // or removed after pressing Edit, so nothing gets in the way the rest of the time.
 import { store, loadSettings, saveSettings } from '../store.js';
-import { esc, cap, clock, todayKey, daysBetween, fullDay } from '../utils.js';
+import { esc, clock, todayKey, daysBetween, fullDay, shortDay } from '../utils.js';
 import { dayOf, doneSince, isOpen, isPast, inProject, projectNames, slug } from '../plan.js';
 import { datesOf } from '../blocks.js';
+import { stepsOf, isStale } from '../ahead.js';
 import {
-  $, $$, ICON, actions, rows, doneFold, addPlus, addSpot, noteRow, linkRow, projectClass, projectHere, sectionsOf, tasksTitle,
+  $, $$, ICON, actions, row, doneFold, addPlus, addSpot, noteRow, linkRow, projectClass, projectHere, sectionsOf, tasksTitle, entryOf, isAway,
 } from '../ui.js';
 import { MORE, colsOf, canCopy, moveBlock, sideways } from '../projects.js';
 import { sortable } from '../drag.js';
 import { padBox } from '../pad.js';
-import { goalNext, byDay } from './plan.js';
+import { goalCard, laterFold, byDay } from './plan.js';
 
 let editing = false;
 
@@ -61,10 +62,16 @@ function read(name) {
   // With a Dates block on the page, that's where events go, unless they were
   // put under a heading.
   const dated = colsOf(name).flat().includes('dates');
-  const open = items.filter((e) => isOpen(e) && !isPast(e)
+  const later = items.filter((e) => isStale(e));
+  const open = items.filter((e) => isOpen(e) && !isPast(e) && !later.includes(e)
     && !(dated && e.type === 'event' && dayOf(e) && !known.has(e.extra?.section))).sort(byDay);
   const under = (id) => open.filter((e) => (known.has(e.extra?.section) ? e.extra.section : '') === id);
   const into = `data-into="${esc(name)}"`;
+  // With only one there's no need to say which is next.
+  const steps = stepsOf(items, name);
+  const lines = (list) => (list.length ? `<ul>${list.map((e) => row(e, { tag: false, next: steps.length > 1 && e === steps[0] })).join('')}</ul>` : '');
+  const finished = doneSince(items, '');
+  const over = finished.length > 0 && !later.length && !isAway(name);
 
   const paper = {
     note: (e) => ({
@@ -89,7 +96,8 @@ function read(name) {
 
   return {
     mine,
-    done: doneSince(items, ''),
+    later,
+    done: finished,
     block(key) {
       const heading = heads.find((s) => s.id === key);
       if (heading) {
@@ -100,7 +108,7 @@ function read(name) {
           count: list.length || '',
           attrs: `${into} data-section="${esc(key)}"`,
           side: addPlus({ at: key, project: name, section: key }, `Add under ${heading.title}`),
-          body: rows(list, { tag: false }) + addSpot(key),
+          body: lines(list) + addSpot(key),
         };
       }
       const e = store.get(key);
@@ -113,7 +121,7 @@ function read(name) {
           count: list.length || '',
           attrs: into,
           side: addPlus({ at: 'here', project: name }, 'Add a task', { main: true }),
-          body: (rows(list, { tag: false }) || (open.length ? '' : none('Nothing open.'))) + addSpot('here'),
+          body: (lines(list) || (open.length ? '' : none(`Nothing open.${over ? ` <button type="button" class="lnk" data-do="putaway" data-k="${esc(name)}">Put this project away</button>` : ''}`))) + addSpot('here'),
         };
       }
       if (key === 'links') {
@@ -158,7 +166,7 @@ const chip = (k, label) => `<button type="button" class="chip" data-do="addblock
 export function project(slugged) {
   const name = projectNames(store.entities).find((n) => slug(n) === slugged);
   if (!name) return '<h1>Projects</h1><p class="note">There’s no project with that name.</p>';
-  const { mine, done, block } = read(name);
+  const { mine, later, done, block } = read(name);
   const cols = colsOf(name);
   const flat = cols.flat();
   const alone = flat.length === 1;
@@ -166,12 +174,13 @@ export function project(slugged) {
   const column = (col, n) => (two || col.length ? `<div class="col" data-col-n="${n}">${col.map((key) => draw(name, key, block(key), { alone, first: key === flat[0], last: key === flat.at(-1) })).join('')}</div>` : '');
   const bar = `<div class="editbar"><span>Add</span>${chip('heading', 'Heading')}${chip('note', 'Notepad')}${chip('checklist', 'Checklist')}${flat.includes('links') ? '' : chip('links', 'Links')}${flat.includes('dates') ? '' : chip('dates', 'Dates')}
     <span class="btns">${canCopy(name) ? '<button type="button" class="lnk" data-do="copylayout">Copy a layout</button>' : ''}<button type="button" class="lnk" data-do="editproject" data-k="${esc(name)}">Name, color or delete</button></span></div>`;
+  const { away } = entryOf(name)?.extra || {};
   return `<div class="ptop"><div class="named"><button type="button" data-do="recolor" data-k="${esc(name)}" aria-label="Change its color" title="Change its color"><span class="pdot ${projectClass(name)}"></span></button><h1>${esc(name)}</h1></div><button type="button" class="${editing ? 'stampbtn' : 'lnk'}" data-do="editpage">${editing ? 'Done' : 'Edit'}</button></div>
-    ${editing ? bar : ''}
-    ${editing ? '' : mine.filter((e) => e.type === 'goal').map((g) => `<button type="button" class="goal" data-do="open" data-id="${esc(g.id)}"><b>Goal: ${esc(g.title)}</b><span>${esc(cap(goalNext(g)))}</span></button>`).join('')}
+    ${editing ? bar : ''}${away ? none(`Put away ${esc(shortDay(away))}. <button type="button" class="lnk" data-do="wakeproject" data-k="${esc(name)}">Bring it back</button>`) : ''}
+    ${editing ? '' : mine.filter((e) => e.type === 'goal').map((g) => goalCard(g, 'Goal: ')).join('')}
     <div class="cols ${two ? 'two' : ''} ${editing ? 'moving' : ''}">${cols.map(column).join('')}</div>
     ${alone && !editing ? none('<button type="button" class="lnk" data-do="editpage">Add headings, notes, links, dates or a checklist</button>') : ''}
-    ${editing ? '' : doneFold(done, { tag: false })}`;
+    ${editing ? '' : laterFold(later, { tag: false }) + doneFold(done, { tag: false })}`;
 }
 
 Object.assign(actions, {

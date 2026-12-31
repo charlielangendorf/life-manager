@@ -70,5 +70,6 @@ export function spawnNext(entity, today = todayKey()) {
   }
   delete copy.extra.completedAt;
   delete copy.extra.nextId;
+  delete copy.extra.next; // it was only that one's turn
   return copy;
 }

@@ -12,6 +12,7 @@ import {
 import { openEditor, editorInput, editorLeaving, editorLost, setDayInEditor, moveChips } from './editor.js';
 import { keepPad, savePad } from './pad.js';
 import { openAdd, liftAdd, settleAdd, escapeAdd, dueWords } from './addbox.js';
+import { isStale } from './ahead.js';
 import { nameGiven, moveInto, addItem, addDate } from './projects.js';
 import { today, upcoming, byProject } from './views/plan.js';
 import { project, stopEditing } from './views/project.js';
@@ -19,6 +20,7 @@ import { calendarPage, calendar, moveNow } from './views/calendar.js';
 import { habits, addHabit } from './views/habits.js';
 import { notebook, pageList, pageOf, addToPage, saveText } from './views/notebook.js';
 import { closeMoneyAdd } from './views/money.js';
+import { forgetDraft } from './views/week.js';
 import { settings, connect, logIn, importFile } from './views/settings.js';
 import { loginReady } from './login.js';
 
@@ -84,7 +86,7 @@ function drawSide(page, arg) {
   $('#books').innerHTML = `<h2><a href="#/notebook">Notebook</a></h2>${pageList().map(({ key, name }) => `<a href="#/notebook/${key}">${name}</a>`).join('')}`;
   const names = currentProjects();
   $('#projs').innerHTML = `<h2>Projects<button type="button" class="plus" data-do="newproject" aria-label="Add project" title="Add project">+</button></h2>${names.map((name) => {
-    const open = store.all('task').filter((e) => isOpen(e) && inProject(e, name)).length;
+    const open = store.all('task').filter((e) => isOpen(e) && !isStale(e) && inProject(e, name)).length;
     return `<a href="${esc(projectHref(name))}" data-name="${esc(name)}" draggable="false"><span class="pdot ${projectClass(name)}"></span><span class="pname">${esc(name)}</span><span class="n">${open || ''}</span></a>`;
   }).join('')}`;
   const place = { tasks: 'upcoming', project: 'upcoming' }[page] || page;
@@ -108,6 +110,7 @@ function go() {
   }
   stopEditing();
   closeMoneyAdd();
+  forgetDraft();
   draw();
   scrollTo(0, 0);
 }

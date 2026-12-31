@@ -4,7 +4,7 @@
 // still empty. Notepads and checklists are entries of their own, so moving
 // blocks around on one device can't undo what was written on another.
 import { store } from './store.js';
-import { esc, cap, uid, plural } from './utils.js';
+import { esc, cap, uid, plural, todayKey } from './utils.js';
 import { projectNames, inProject, isPaper, moveTo, slug } from './plan.js';
 import { parseLine } from './parse.js';
 import { sortable } from './drag.js';
@@ -13,7 +13,7 @@ import { cutMarks } from './marks.js';
 import { readSpots, fillPad, padPatch } from './pad.js';
 import {
   $, $$, ICON, actions, act, toast, openDialog, closeDialog, closeButton, projectClass, projectHref, projectHere, currentProjects,
-  orderOf, ORDER, HUES, entryOf, ensureProject, sectionsOf, tasksTitle,
+  orderOf, ORDER, HUES, entryOf, ensureProject, sectionsOf, tasksTitle, isAway, awayProjects, wake,
 } from './ui.js';
 
 let naming = null; // what the open dialog does with the name: { was, save }
@@ -95,7 +95,8 @@ Object.assign(actions, {
       was: name,
       button: 'Done',
       save: (to) => rename(name, to),
-      more: `${hues(name)}<p class="end"><button type="button" class="lnk late" data-do="deleteproject" data-k="${esc(name)}">Delete project</button></p><p class="sub">${n ? `${plural(n, 'item')} in it will be kept, without a project. ` : ''}${lost}</p>`,
+      more: `${hues(name)}${isAway(name) ? '' : `<p class="end"><button type="button" class="lnk" data-do="putaway" data-k="${esc(name)}">Put away</button></p><p class="sub">For when it’s finished. It comes off your lists, and everything in it is kept.</p>`}
+        <p class="end"><button type="button" class="lnk late" data-do="deleteproject" data-k="${esc(name)}">Delete project</button></p><p class="sub">${n ? `${plural(n, 'item')} in it will be kept, without a project. ` : ''}${lost}</p>`,
     });
   },
   recolor({ dataset }) {
@@ -106,6 +107,16 @@ Object.assign(actions, {
     act('', () => setExtra(k, { color: Number(n) }));
     if (naming) $$('.hues button').forEach((el) => el.setAttribute('aria-pressed', el === button)); // there's a name to edit too
     else closeDialog();
+  },
+  putaway({ dataset }) {
+    const typed = $('#name')?.value;
+    closeDialog(); // which saves a new name, if one was typed
+    const name = projectNames(store.entities).find((n) => slug(n) === slug(typed)) || dataset.k;
+    act(`${name} put away`, () => setExtra(name, { away: todayKey() }));
+    location.hash = '#/tasks';
+  },
+  wakeproject({ dataset }) {
+    act(`${dataset.k} is back`, () => wake(dataset.k));
   },
   deleteproject({ dataset }) {
     naming = null;
@@ -198,7 +209,7 @@ const addHeading = (name, title) => {
 };
 
 // Other projects with something more than a list to copy.
-const laidOut = (but = '') => currentProjects().filter((n) => slug(n) !== slug(but) && colsOf(n).flat().length > 1);
+const laidOut = (but = '') => [...currentProjects(), ...awayProjects()].filter((n) => slug(n) !== slug(but) && colsOf(n).flat().length > 1);
 
 // The same blocks in the same places, but none of the work: headings without
 // tasks, blank notepads, checklists with nothing ticked.
@@ -375,8 +386,11 @@ export function moveInto(e, project, section) {
   const heading = sectionsOf(project).find((s) => s.id === section);
   if (inProject(e, project) && (e.extra?.section || '') === (heading?.id || '')) return;
   if (!project && !e.project) return;
-  act(`Moved to ${heading?.title || project || 'No project'}`, () => store.update(e.id, {
-    project: project || null,
-    extra: { ...withoutSection(e), ...(heading && { section: heading.id }) },
-  }));
+  act(`Moved to ${heading?.title || project || 'No project'}`, () => {
+    store.update(e.id, {
+      project: project || null,
+      extra: { ...withoutSection(e), ...(heading && { section: heading.id }) },
+    });
+    wake(project);
+  });
 }

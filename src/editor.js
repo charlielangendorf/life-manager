@@ -5,7 +5,8 @@ import { store, undoStep } from './store.js';
 import { createEntity, repeatLabel } from './models.js';
 import { esc, uid, todayKey, timeOf, addDays, weekend, nextMonday, startOfWeek, fmt, pad, toNumber } from './utils.js';
 import { dayOf, whenOf, deadlineOf, moveTo, occurrenceOn, projectNames, matchProject, slug } from './plan.js';
-import { $, $$, ICON, actions, act, remember, openDialog, closeDialog, closeButton, sectionsOf, tasksTitle } from './ui.js';
+import { $, $$, ICON, actions, act, remember, openDialog, closeDialog, closeButton, sectionsOf, tasksTitle, wake } from './ui.js';
+import { startDay, leadFor } from './ahead.js';
 import { tintPicker } from './tint.js';
 
 // ---- ways to read and write a value ----
@@ -106,7 +107,11 @@ const DEADLINE = [
     label: 'Deadline',
     type: 'date',
     get: (e) => deadlineOf(e).slice(0, 10),
-    set: (e, v) => withExtra(e, 'deadline', v && v + deadlineOf(e).slice(10)),
+    set(e, v) {
+      if (v) return withExtra(e, 'deadline', v + deadlineOf(e).slice(10));
+      const { deadline, lead, ...rest } = e.extra || {}; // with nothing due there's no day to start by
+      return { extra: rest };
+    },
   },
   {
     id: 'by',
@@ -117,6 +122,28 @@ const DEADLINE = [
     set: (e, v) => (v || deadlineOf(e) ? withExtra(e, 'deadline', (deadlineOf(e).slice(0, 10) || dayOf(e) || todayKey()) + (v && `T${v}`)) : {}),
   },
 ];
+
+// Worked out from the deadline until another day is chosen. A task with a day of
+// its own starts then, so there's nothing to ask. (`shown` hides a field without
+// drawing the others again, which `when` can't.)
+const START = {
+  id: 'start',
+  label: 'Start by',
+  type: 'date',
+  shown: (e) => Boolean(deadlineOf(e) && !dayOf(e)),
+  get: startDay,
+  set: (e, v) => (v ? { extra: { ...e.extra, lead: leadFor(e, v) } } : withExtra(e, 'lead', null)),
+};
+
+// The latest one picked goes first.
+const NEXT = {
+  id: 'next',
+  label: 'Do next',
+  type: 'checkbox',
+  shown: (e) => Boolean(e.project),
+  get: (e) => Boolean(e.extra?.next),
+  set: (e, v) => withExtra(e, 'next', v && new Date().toISOString()),
+};
 
 const list = (key, label, add, cols) => ({
   id: key, type: 'list', label, add, cols, get: (e) => e.extra?.[key] || [], set: (e, v) => ({ extra: { ...e.extra, [key]: v } }),
@@ -151,7 +178,7 @@ const review = (key, label) => ({
 // ---- the fields of each kind ----
 
 const FIELDS = {
-  task: () => [TITLE, { type: 'moves' }, ...WHEN, ...DEADLINE, PROJECT, SECTION, REPEAT,
+  task: () => [TITLE, { type: 'moves' }, ...WHEN, ...DEADLINE, START, PROJECT, SECTION, NEXT, REPEAT,
     { id: 'star', label: 'Important', type: 'checkbox', get: (e) => e.priority === 'high', set: (e, v) => ({ priority: v ? 'high' : null }) },
     GOAL, steps('subtasks', 'Subtasks', 'Add a subtask'), NOTES, KIND],
   event: () => [TITLE, { type: 'moves' }, ...WHEN,
@@ -261,7 +288,7 @@ function fieldHtml(f, e) {
   // A time sits on the same line as its date.
   if (f.joined) return `<input id="${id}" data-field="${f.id}" type="time" aria-label="${f.label}" value="${esc(value)}">`;
   const next = fieldsOf(e)[fieldsOf(e).indexOf(f) + 1];
-  return `<div class="fld ${next?.joined ? 'two' : ''}"><label for="${id}">${f.label}</label>${input}${next?.joined ? fieldHtml(next, e) : ''}</div>`;
+  return `<div class="fld ${next?.joined ? 'two' : ''}" ${f.shown && !f.shown(e) ? 'hidden' : ''}><label for="${id}">${f.label}</label>${input}${next?.joined ? fieldHtml(next, e) : ''}</div>`;
 }
 
 // ---- an open editor ----
@@ -353,6 +380,7 @@ function save(f) {
   } else {
     store.update(e.id, patch);
   }
+  if (f.type === 'project') wake(patch.project);
 }
 
 const worthKeeping = (e) => {
@@ -371,6 +399,7 @@ function showOthers(except) {
   if (!e) return;
   for (const f of fieldsOf(e)) {
     const el = f.id && $(`#e-${f.id}`);
+    if (f.shown && el) el.closest('.fld').hidden = !f.shown(e);
     if (!el || el === except) continue;
     if (f.type === 'checkbox') el.checked = f.get(e);
     else if (['date', 'time', 'select'].includes(f.type)) el.value = f.get(e);

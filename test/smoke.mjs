@@ -360,14 +360,69 @@ assert.equal(nextUnpaid(billDue(phone)), payday);
 assert.equal(store.fileForEntity(store.get('paid-dues')), 'projects.json');
 
 // ---- what Today offers from the projects ----
+const a = await import('../src/ahead.js');
 const wish = (title, project, extra = {}, o = {}) => createEntity({ type: 'task', title, project, extra, ...o });
 const wishes = [
   wish('a1', 'A'), wish('a2', 'A', { deadline: u.addDays(T, 9) }), wish('a3', 'A'), wish('b1', 'B'), wish('loose', null),
   wish('dated', 'B', {}, { dueDate: T }), wish('done', 'B', {}, { status: 'done' }), wish('due now', 'B', { deadline: T }),
 ];
-const offer = (page, size) => p.nextUp(wishes, ['A', 'B'], page, size, T).list.map((e) => e.title);
+const offer = (page, size) => a.nextUp(wishes, ['A', 'B'], page, size, T).list.map((e) => e.title);
 assert.deepEqual([offer(0, 3), offer(1, 3), offer(2, 3)], [['a2', 'b1', 'loose'], ['a1', 'a3'], ['a2', 'b1', 'loose']]);
-assert.equal(p.nextUp(wishes, ['A', 'B'], 0, 3, T).count, 5);
-assert.deepEqual(p.nextUp([], []), { list: [], count: 0 });
+assert.equal(a.nextUp(wishes, ['A', 'B'], 0, 3, T).count, 5);
+assert.deepEqual(a.nextUp([], []), { list: [], count: 0 });
+
+// ---- coming up, and when to start ----
+const titles = (list) => list.map((e) => e.title);
+const inDays = (n) => u.addDays(T, n);
+const dueIn = (title, n, extra = {}, o = {}) => wish(title, 'A', { deadline: inDays(n), ...extra }, o);
+assert.equal(a.startDay(dueIn('x', 9)), inDays(6));                                              // three days before
+assert.equal(a.startDay(dueIn('x', 9, { subtasks: [{}, {}] })), inDays(4));                      // and one for each part
+assert.equal(a.startDay(dueIn('x', 9, {}, { priority: 'high' })), inDays(4));
+assert.equal(a.startDay(dueIn('x', 9, { lead: 0 })), inDays(9));
+assert.equal(a.startDay(wish('x', 'A')), '');
+assert.equal(a.leadFor(dueIn('x', 9), inDays(2)), 7);
+assert.equal(a.leadFor(dueIn('x', 9), inDays(12)), 0);
+const soonList = [
+  dueIn('today', 0), dueIn('far', 20), dueIn('far but big', 20, { lead: 20 }), dueIn('week', 7), dueIn('tomorrow', 1),
+  dueIn('on today', 3, {}, { dueDate: T }), dueIn('planned', 3, {}, { dueDate: inDays(2) }), dueIn('done', 2, {}, { status: 'done' }),
+  dueIn('planned far', 20, { lead: 20 }, { dueDate: inDays(9) }), wish('no date', 'A'),
+];
+assert.deepEqual(titles(a.comingUp(soonList, T)), ['tomorrow', 'planned', 'week', 'far but big']);
+assert.deepEqual(titles(a.nextUp(soonList, ['A'], 0, 9, T).list), ['no date', 'far']); // nothing is offered twice
+// T is a Thursday, so the next weeks start in 3 and 10 days.
+assert.equal(a.crowdedWeek([3, 4, 5].map((n) => dueIn('x', n)), T), null);               // all of it is in the list already
+assert.deepEqual(a.crowdedWeek([4, 5, 9].map((n) => dueIn('x', n)), T), { day: inDays(4), week: inDays(3), count: 3 });
+assert.deepEqual(a.crowdedWeek([4, 5, 12, 13, 16].map((n) => dueIn('x', n)), T), { day: inDays(12), week: inDays(10), count: 3 });
+assert.equal(a.crowdedWeek([40, 41, 42].map((n) => dueIn('x', n)), T), null);
+
+// ---- next steps, Later and goals ----
+const old = { updatedAt: '2026-05-20T12:00:00.000Z' };
+const fresh = { updatedAt: '2026-06-20T12:00:00.000Z' };
+const step1 = [
+  wish('second', 'A', {}, { ...fresh, createdAt: '2' }), wish('first', 'A', {}, { ...fresh, createdAt: '1' }), wish('forgotten', 'A', {}, old),
+  wish('far off', 'A', {}, { dueDate: inDays(30) }), wish('monday', 'A', {}, { dueDate: inDays(4) }), wish('other', 'B', {}, fresh),
+];
+assert.deepEqual(titles(a.stepsOf(step1, 'a', T)), ['monday', 'first', 'second', 'far off']);
+const chosen = [...step1, wish('chosen', 'A', { next: '2026-07-01' }, old), wish('chosen later', 'A', { next: '2026-07-02' }, old)];
+assert.deepEqual(titles(a.stepsOf(chosen, 'A', T)).slice(0, 3), ['chosen later', 'chosen', 'monday']);
+assert.equal(spawnNext({ ...run, extra: { ...run.extra, next: 'x' } }, T).extra.next, undefined);
+const stale = (extra, o) => a.isStale(wish('x', 'A', extra, { ...old, ...o }), T);
+assert.deepEqual([stale(), stale({}, fresh), stale({ deadline: inDays(50) }), stale({}, { dueDate: '2026-01-01' }), stale({}, { priority: 'high' }), stale({}, { status: 'done' })], [true, false, false, false, false, false]);
+const goal = createEntity({ type: 'goal', title: 'Goal', project: 'A', extra: { milestones: [{ title: 'One', done: true }, { title: 'Two' }] } });
+const toward = a.goalProgress([...step1, wish('finished', 'A', {}, { status: 'done' }), wish('weekly', 'A', every('weekly'), { status: 'done' }), wish('linked', 'B', {}, { linkedTo: [goal.id] })], goal, T);
+assert.deepEqual([toward.next.title, toward.step.title, toward.done, toward.total], ['monday', 'Two', 2, 9]);
+assert.deepEqual(a.goalProgress([], { ...goal, project: null }, T), { next: null, step: { title: 'Two' }, done: 1, total: 2, tasks: 0 });
+
+// ---- a draft of the week ----
+const plan = (list, names = ['A', 'B'], hours) => a.draftWeek(list, names, hours, T).map((x) => `${list.find((e) => e.id === x.id).title} ${u.daysBetween(T, x.day)} ${x.why}`);
+assert.deepEqual(plan([]), []);
+assert.deepEqual(plan([dueIn('tomorrow', 1), dueIn('friday week', 8), dueIn('far', 30)]), ['tomorrow 1 due', 'friday week 5 due']);
+assert.deepEqual(plan([dueIn('planned', 5, {}, { dueDate: inDays(2) }), wish('step', 'A')]), []);           // the project has something already
+assert.deepEqual(plan([wish('step', 'A'), wish('more', 'A'), wish('b', 'B'), wish('loose', null)]), ['step 1 step', 'b 2 step']); // spread out
+assert.deepEqual(plan([wish('step', 'A')], ['B']), []);                                                    // not from a project that's been put away
+assert.deepEqual(plan([wish('left', 'B', {}, { dueDate: inDays(-3) }), wish('step', 'A')]), ['left 1 late', 'step 2 step']);
+assert.deepEqual(plan([wish('step', 'A')], ['A'], (d) => (d === inDays(6) ? 1 : 5)), ['step 6 step']);       // the day with the most room
+assert.deepEqual(plan([wish('step', 'A'), dueIn('due', 5)], ['A', 'B'], () => 12), ['due 2 due']);         // full days only take what's due
+assert.equal(plan(Array.from({ length: 9 }, (_, n) => wish(`l${n}`, null, {}, { dueDate: inDays(-1 - n) }))).length, 3);
 
 console.log('All smoke tests passed.');

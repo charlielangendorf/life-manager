@@ -192,6 +192,8 @@ main:has(.htop) { max-width: 1180px; }
 .jot .lnk { color: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
 .jot textarea { border: 0; background: none; padding: 4px 0 8px; resize: none; min-height: 62px; }
 .jot textarea:focus { outline: 0; }
+.sofar { font-size: var(--small); overflow-wrap: anywhere; }
+h1 + .sofar { color: var(--dim); margin-top: 8px; }
 #jr { background: var(--patch); color: var(--patch-ink); border: 0; border-radius: var(--r); padding: 16px 22px; margin: 14px 0 10px; }
 :is(.jot textarea, #jr)::placeholder { color: color-mix(in srgb, var(--patch-ink) 82%, transparent); }
 
@@ -256,10 +258,15 @@ button.when:hover { color: var(--ink); }
 .take { width: 36px; height: 44px; flex: none; display: grid; align-items: center; justify-items: start; color: var(--acc); }
 .take:hover { color: var(--ink); }
 .picks .fold { margin-top: 12px; }
+.soon { margin-top: 22px; }
+.soon .take { justify-items: end; }
+.when.next { color: var(--acc); font-weight: 600; }
 
 .fold { display: flex; gap: 9px; align-items: center; min-height: 44px; margin-top: 20px; font-weight: 700; }
 .fold span { color: var(--dim); font-weight: 400; }
 .fold[aria-expanded=true] svg { transform: rotate(90deg); }
+.day > .fold { margin: 0 0 0 1px; font-size: var(--small); font-weight: 400; color: var(--dim); }
+.day > .fold:hover { color: var(--ink); }
 
 /* ---- week and month ---- */
 
@@ -429,6 +436,12 @@ main:has(.month, .week) { max-width: 1240px; }
 .goal b { display: block; font: 700 20px/1.3 var(--head); overflow-wrap: anywhere; }
 .goal span { color: var(--dim); font-size: var(--small); }
 .goalset .goal { margin-bottom: 4px; }
+.goal .meter { margin-top: 10px; background: color-mix(in srgb, var(--dim) 28%, transparent); }
+.home { display: flex; align-items: center; gap: 10px; min-height: 52px; font-size: var(--small); color: var(--dim); }
+.home select, .plan select { flex: none; max-width: 100%; height: 44px; border: 1.5px solid var(--line); border-radius: 4px; background: var(--field); color: var(--ink); padding: 0 10px; font-size: 16px; }
+.plan select { width: 78px; margin-inline-start: 12px; padding-inline: 8px; }
+.plan .icon { color: var(--dim); margin-inline-end: -11px; }
+.plan .icon:hover { color: var(--ink); }
 details { margin: 8px 0; }
 .steps { padding-inline-start: 22px; font-size: var(--small); }
 .steps li { padding-block: 6px; }
@@ -564,6 +577,7 @@ dialog h1 { margin: 6px 0; font: 700 26px/1.2 var(--body); }
   .purse dl { gap: 12px 32px; }
   .purse dd { font-size: 27px; }
   .when:not(.subs), .pj { pointer-events: none; } /* small targets: the whole row opens instead */
+  .plan .pj { font-size: 0; } /* just its dot, so the title has room */
   .mhead > span { order: 1; margin-inline-start: auto; }
   .named, .htop h1 { width: 100%; } /* the search button is in that corner */
   .updown { display: grid; }

@@ -22,6 +22,7 @@ export const pad = (n) => String(n).padStart(2, '0');
 
 export const dateKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const todayKey = () => dateKey(new Date());
+export const nowKey = () => `${todayKey()}T${pad(new Date().getHours())}:${pad(new Date().getMinutes())}`;
 
 export function parseDay(key) {
   const [y, m, d] = String(key).slice(0, 10).split('-').map(Number);

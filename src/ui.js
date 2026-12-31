@@ -2,12 +2,13 @@
 // Clicks are handled in one place (app.js): an element with data-do="move"
 // runs actions.move, wherever it is.
 import { store, loadSettings, saveSettings } from './store.js';
-import { esc, cap, clock, pad, relDay, shortDay, plural, timeOf, todayKey, addDays, safeUrl, hostOf, dollars } from './utils.js';
+import { esc, cap, clock, relDay, shortDay, plural, timeOf, todayKey, nowKey, addDays, safeUrl, hostOf, dollars } from './utils.js';
 import { repeatLabel } from './models.js';
 import { dayOf, whenOf, deadlineOf, doneDay, isOpen, isPast, isStar, spanOf, itemsOn, byTime, projectNames, slug, inProject, inPlace } from './plan.js';
 import { googleOn, calendars } from './google.js';
 import { colorOf } from './colors.js';
 import { duesOn } from './dues.js';
+import { startDay } from './ahead.js';
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -157,11 +158,20 @@ export function ensureProject(name, { onlyNew = false } = {}) {
 export const ORDER = 'project-order';
 export const orderOf = () => store.get(ORDER)?.extra?.list || [];
 
+// A finished project can be put away: it's off every list until it's brought
+// back, by hand or by adding something to it.
+export const isAway = (name) => Boolean(entryOf(name)?.extra?.away);
+export const awayProjects = () => projectNames(store.entities).filter(isAway);
+export function wake(name) {
+  const entry = name && entryOf(name);
+  if (entry?.extra?.away) store.update(entry.id, { extra: { ...entry.extra, away: null } });
+}
+
 // Projects worth listing: added by hand, something open, or finished in the last month.
 export function currentProjects() {
   const recent = addDays(todayKey(), -30);
   return inPlace(projectNames(store.entities)
-    .filter((name) => entryOf(name) || store.entities.some((e) => inProject(e, name) && (doneDay(e) >= recent || (isOpen(e) && !isPast(e))))), orderOf());
+    .filter((name) => !isAway(name) && (entryOf(name) || store.entities.some((e) => inProject(e, name) && (doneDay(e) >= recent || (isOpen(e) && !isPast(e)))))), orderOf());
 }
 
 // The class for a color picked for one event, if there is one.
@@ -219,13 +229,15 @@ function subtasks(e) {
 
 // One task or event. `day` is the day whose list it's in, so the date isn't
 // repeated there. A ghost is a coming repeat, which can't be crossed off yet.
-export function row(e, { day = '', start, ghost = false, tag = true, due = false } = {}) {
+// `soon` is for Coming up, which says when to start and has a + to do it today;
+// `next` marks a project's next step, and `side` is ready-made markup for the end.
+export function row(e, { day = '', start, ghost = false, tag = true, due = false, soon = false, next = false, side = '' } = {}) {
   if (e.type === 'due') return dueRow(e, day);
   const open = isOpen(e);
   const event = e.type === 'event';
   const late = open && !event && dayOf(e) && dayOf(e) < todayKey() && !day;
   // Here for its deadline: say which day it's planned for instead.
-  const when = due ? (dayOf(e) && `Planned for ${relDay(dayOf(e))}`) : whenText(e, { day, start });
+  const when = due || soon ? (dayOf(e) && `Planned for ${relDay(dayOf(e))}`) : whenText(e, { day, start });
   const title = esc(e.title);
   const movable = open && !ghost;
   let box = `<button type="button" class="box ${isStar(e) ? 'star' : ''}" data-do="check" aria-pressed="${!open}" aria-label="Cross off ${title}${isStar(e) ? ', important' : ''}"></button>`;
@@ -237,13 +249,18 @@ export function row(e, { day = '', start, ghost = false, tag = true, due = false
       ? `<button type="button" class="when ${late ? 'late' : ''}" data-do="move" aria-label="Move ${title}, now ${esc(when)}">${esc(when)}</button>`
       : `<span class="when">${esc(when)}</span>`;
   }
-  if (open && deadlineOf(e)) under += deadline(e);
+  if (open && deadlineOf(e)) under = soon ? deadline(e) + under : under + deadline(e);
+  // Anything due in the next three days plainly has to be started now.
+  if (soon && !dayOf(e) && deadlineOf(e).slice(0, 10) > addDays(todayKey(), 3)) under += `<span class="when">Start ${esc(startDay(e) <= todayKey() ? 'today' : relDay(startDay(e)))}</span>`;
+  if (next) under = `<span class="when next">Next step</span>${under}`;
   const { count, names } = movable ? subtasks(e) : { count: '', names: '' };
   return `<li class="row ${open ? '' : 'done'} ${ghost ? 'ghost' : ''}" data-do="open" data-id="${esc(e.id)}" ${movable ? 'draggable="true"' : ''}>
     ${box}<div class="what"><button type="button" class="ttl" data-do="open">${title}</button>${under}${count}</div>
-    ${movable ? `<button type="button" class="mv" data-do="move" aria-label="Move ${title} to another day" title="Move to another day">${ICON.calendar}</button>` : ''}
-    ${tag ? projectTag(e) : ''}${names}</li>`;
+    ${movable && !soon ? `<button type="button" class="mv" data-do="move" aria-label="Move ${title} to another day" title="Move to another day">${ICON.calendar}</button>` : ''}
+    ${tag ? projectTag(e) : ''}${soon ? takeButton(e) : side}${names}</li>`;
 }
+
+export const takeButton = (e) => `<button type="button" class="take" data-do="take" aria-label="Do ${esc(e.title)} today" title="Do it today">${ICON.plus}</button>`;
 
 // A bill or a card on the day it's due. Crossing it off means it's paid.
 function dueRow({ id, title, status, due }, day) {
@@ -274,8 +291,7 @@ export function googleTime(e, { day, start }) {
 function googleRow(e, { day, start }) {
   const { end, where, cal } = e.google;
   const when = googleTime(e, { day, start });
-  const now = new Date();
-  const over = end <= `${todayKey()}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const over = end <= nowKey();
   return `<li class="row ${over ? 'ghost' : ''}" ${googleDoes(e, day)}>${eventIcon({ e, start })}<div class="what"><button type="button" class="ttl" ${googleDoes(e, day)}>${esc(e.title)}</button><span class="when">${esc([when, where].filter(Boolean).join(', '))}</span></div>
     ${calendars().length > 1 ? `<span class="aside">${esc(cal.name)}</span>` : ''}</li>`;
 }

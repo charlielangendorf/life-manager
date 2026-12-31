@@ -6,7 +6,7 @@ import { esc, cap, clock, relDay, timeOf, todayKey, addDays, weekend, nextMonday
 import { repeatLabel } from './models.js';
 import { parseLine } from './parse.js';
 import { moveTo, projectNames, matchProject, slug } from './plan.js';
-import { $, $$, wide, act, route, projectClass, projectHere, currentProjects, ensureProject, sectionsOf, tasksTitle } from './ui.js';
+import { $, $$, wide, act, route, projectClass, projectHere, currentProjects, ensureProject, wake, sectionsOf, tasksTitle } from './ui.js';
 import { calendar } from './views/calendar.js';
 
 const main = $('#main');
@@ -213,6 +213,7 @@ add.addEventListener('submit', (ev) => {
   const seen = () => wide.matches && $$(`[data-id="${CSS.escape(e.id)}"]`, main).some((el) => el.getBoundingClientRect().top < innerHeight);
   act(() => (seen() ? '' : `Added to ${it.day ? relDay(it.day) : it.project || 'No date yet'}`), () => {
     if (it.project) ensureProject(it.project, { onlyNew: true });
+    wake(it.project);
     e = store.add({
       type,
       title: cap(it.title),

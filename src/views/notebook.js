@@ -6,9 +6,11 @@ import {
 } from '../utils.js';
 import { doneSince, lateItems, isOpen } from '../plan.js';
 import { progress } from '../habits.js';
-import { $, actions, act, toast, rows, noteRow, linkRow, fold, doneFold } from '../ui.js';
+import { $, actions, act, toast, row, noteRow, linkRow, fold, doneFold } from '../ui.js';
 import { READING } from '../editor.js';
-import { goalNext, entryFor } from './plan.js';
+import { stepsOf } from '../ahead.js';
+import { goalCard, goalHome, entryFor, soFar } from './plan.js';
+import { weekPlan } from './week.js';
 import { finances, addMoney } from './money.js';
 
 // ---- which pages exist ----
@@ -72,6 +74,7 @@ function review() {
   return `<p>You crossed off <mark>${plural(done.length, 'thing')}</mark> in the last 7 days${late ? `, and ${late} carried over` : ''}.</p>
     ${late ? '<button type="button" class="lnk" data-do="sort">Sort what carried over</button>' : ''}
     ${doneFold(done)}
+    ${weekPlan()}
     ${habits.length ? `<h2>Habits</h2><ul>${habits.map((h) => noteRow(h, { under: progress(h) })).join('')}</ul>` : ''}
     <h2><label for="review">What should next week be about?</label></h2>
     <textarea id="review" rows="3" data-save="review" data-day="${today}">${esc(reviewFor(today)?.extra.review?.nextFocus)}</textarea>
@@ -88,7 +91,7 @@ function journal() {
   const now = entryFor(today);
   const past = store.all('journal').filter((e) => e.extra?.kind !== 'weekly-review' && e !== now && (e.notes || '').trim())
     .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  return `<label class="sr" for="jr">Today’s entry</label><textarea id="jr" rows="6" data-save="journal" data-day="${today}" placeholder="Start writing. It saves as you go.">${esc(now?.notes)}</textarea>
+  return `${soFar(today)}<label class="sr" for="jr">Today’s entry</label><textarea id="jr" rows="6" data-save="journal" data-day="${today}" placeholder="Start writing. It saves as you go.">${esc(now?.notes)}</textarea>
     <ul>${past.map((e) => noteRow(e, { title: e.notes, under: e.date ? cap(relDay(e.date)) : '', cls: 'long' })).join('')}</ul>`;
 }
 
@@ -118,8 +121,10 @@ function goals() {
   return `${addForm('goal', 'Add a goal')}
     ${open.map((g) => {
     const steps = g.extra?.milestones || [];
-    const linked = store.entities.filter((e) => (e.linkedTo || []).includes(g.id) && isOpen(e));
-    return `<section class="goalset" data-id="${esc(g.id)}"><button type="button" class="goal" data-do="open"><b>${esc(g.title)}</b><span>${esc(cap(goalNext(g)) || 'Tap to add steps or a date')}</span></button>
+    const [next] = g.project ? stepsOf(store.entities, g.project) : [];
+    const linked = store.entities.filter((e) => (e.linkedTo || []).includes(g.id) && isOpen(e) && e !== next);
+    return `<section class="goalset" data-id="${esc(g.id)}">${goalCard(g)}${goalHome(g)}
+      ${next ? `<ul>${row(next)}</ul>` : ''}
       ${steps.length ? `<ul>${steps.map((m) => `<li class="row ${m.done ? 'done' : ''}"><button type="button" class="box" data-do="step" data-step="${esc(m.id)}" aria-pressed="${Boolean(m.done)}" aria-label="Cross off ${esc(m.title)}"></button><div class="what"><span class="ttl">${esc(m.title)}</span>${m.targetDate ? `<span class="when">By ${shortDay(m.targetDate)}</span>` : ''}</div></li>`).join('')}</ul>` : ''}
       ${linked.length ? none(`Working on it: ${linked.map((e) => esc(e.title)).join(', ')}`) : ''}</section>`;
   }).join('')}
