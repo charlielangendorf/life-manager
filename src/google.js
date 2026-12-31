@@ -14,6 +14,7 @@ try { doc = JSON.parse(localStorage.getItem(KEY)); } catch { /* start without on
 
 export const onGoogle = (fn) => listeners.add(fn);
 export const calendars = () => doc?.calendars || null;
+export const assignments = () => doc?.due || null; // from Canvas: see canvas.js
 
 export function setGoogle(next) {
   if (JSON.stringify(next) === JSON.stringify(doc)) return;
@@ -27,7 +28,7 @@ export function setGoogle(next) {
 }
 
 // Times are stored as exact moments and shown in this device's time zone.
-function local(stamp) {
+export function localTime(stamp) {
   if (!stamp.includes('T')) return stamp;
   const d = new Date(stamp);
   return `${dateKey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -36,8 +37,8 @@ function local(stamp) {
 function index() {
   days = new Map();
   for (const x of doc?.events || []) {
-    const date = local(x.start);
-    const end = local(x.end);
+    const date = localTime(x.start);
+    const end = localTime(x.end);
     const first = date.slice(0, 10);
     let last = end.slice(0, 10);
     if (last > first && timeOf(end) === '00:00') last = addDays(last, -1); // ends as that day begins

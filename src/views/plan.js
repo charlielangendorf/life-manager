@@ -3,6 +3,7 @@ import { store } from '../store.js';
 import { esc, cap, todayKey, nowKey, addDays, fmt, fullDay, relDay, shortDay, plural, timeOf } from '../utils.js';
 import { lateItems, undated, itemsOn, doneSince, dayOf, whenOf, deadlineOf, moveTo, isOpen, slug } from '../plan.js';
 import { comingUp, crowdedWeek, nextUp, stepsOf, isStale, goalProgress } from '../ahead.js';
+import { waiting } from '../courses.js';
 import { markOf, pressed, progress } from '../habits.js';
 import {
   $, $$, ICON, actions, act, toast, row, rows, onDay, dayRows, doneOn, doneFold, addPlus, addSpot, fold, takeButton, projectClass, projectHref, projectTag, currentProjects, awayProjects, isAway,
@@ -34,11 +35,13 @@ let allComing = false; // whether the ones further off are showing too
 function coming(day) {
   const list = comingUp(store.entities, day);
   const crowd = crowdedWeek(store.entities, day);
-  if (!list.length && !crowd) return '';
+  const classes = waiting();
+  if (!list.length && !crowd && !classes) return '';
   // Whatever is due in the next three days always shows.
   const near = list.filter((e) => deadlineOf(e).slice(0, 10) <= addDays(day, 3)).length;
   const shown = allComing ? list : list.slice(0, Math.max(FEW, near));
   return `<section class="soon"><div class="th"><h2>Coming up</h2></div>
+    ${classes ? `<p class="note">Canvas has assignments for ${classes === 1 ? 'a new class' : `${classes} classes`}. <button type="button" class="lnk" data-do="courses">Choose where they go</button></p>` : ''}
     ${shown.length ? `<ul>${shown.map((e) => row(e, { soon: true })).join('')}</ul>` : ''}
     ${shown.length < list.length ? `<button type="button" class="lnk" data-do="allcoming">Show ${list.length - shown.length} more</button>` : ''}
     ${crowd ? `<p class="note">The week of ${shortDay(crowd.week)} is crowded: ${crowd.count} things are due. <button type="button" class="lnk" data-do="seeday" data-day="${crowd.day}">See it</button></p>` : ''}</section>`;

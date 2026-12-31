@@ -21,6 +21,7 @@ import { habits, addHabit } from './views/habits.js';
 import { notebook, pageList, pageOf, addToPage, saveText } from './views/notebook.js';
 import { closeMoneyAdd } from './views/money.js';
 import { forgetDraft } from './views/week.js';
+import { takeAssignments, saveCourses } from './courses.js';
 import { settings, connect, logIn, importFile } from './views/settings.js';
 import { loginReady } from './login.js';
 
@@ -125,6 +126,7 @@ store.subscribe((changes) => {
 });
 
 onGoogle(() => remembering(draw));
+sync.onCalendar = takeAssignments;
 
 // Boxes grow with their text where the browser can't do it alone.
 function grow(el) {
@@ -313,13 +315,13 @@ document.addEventListener('change', (ev) => {
   else editorInput(ev.target, { leaving: true });
 });
 
-const FORMS = { habit: addHabit, github: connect, login: logIn, name: nameGiven, item: addItem, date: addDate };
+const FORMS = { habit: addHabit, github: connect, login: logIn, name: nameGiven, item: addItem, date: addDate, courses: saveCourses };
 document.addEventListener('submit', (ev) => {
   const { form } = ev.target.dataset;
   if (!form) return;
   ev.preventDefault();
   (FORMS[form] || addToPage)(ev.target);
-  if (!['github', 'login', 'name'].includes(form)) $('[data-first]', main)?.focus();
+  if (!['github', 'login', 'name', 'courses'].includes(form)) $('[data-first]', main)?.focus();
 });
 
 // ---- keys ----

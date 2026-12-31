@@ -3,7 +3,7 @@
 // never loses anything. A whole visit to the editor undoes as one step.
 import { store, undoStep } from './store.js';
 import { createEntity, repeatLabel } from './models.js';
-import { esc, uid, todayKey, timeOf, addDays, weekend, nextMonday, startOfWeek, fmt, pad, toNumber } from './utils.js';
+import { esc, uid, todayKey, timeOf, addDays, weekend, nextMonday, startOfWeek, fmt, pad, toNumber, safeUrl } from './utils.js';
 import { dayOf, whenOf, deadlineOf, moveTo, occurrenceOn, projectNames, matchProject, slug } from './plan.js';
 import { $, $$, ICON, actions, act, remember, openDialog, closeDialog, closeButton, sectionsOf, tasksTitle, wake } from './ui.js';
 import { startDay, leadFor } from './ahead.js';
@@ -178,7 +178,7 @@ const review = (key, label) => ({
 // ---- the fields of each kind ----
 
 const FIELDS = {
-  task: () => [TITLE, { type: 'moves' }, ...WHEN, ...DEADLINE, START, PROJECT, SECTION, NEXT, REPEAT,
+  task: () => [TITLE, { type: 'canvas', when: (e) => safeUrl(e.extra?.canvas?.url) }, { type: 'moves' }, ...WHEN, ...DEADLINE, START, PROJECT, SECTION, NEXT, REPEAT,
     { id: 'star', label: 'Important', type: 'checkbox', get: (e) => e.priority === 'high', set: (e, v) => ({ priority: v ? 'high' : null }) },
     GOAL, steps('subtasks', 'Subtasks', 'Add a subtask'), NOTES, KIND],
   event: () => [TITLE, { type: 'moves' }, ...WHEN,
@@ -279,6 +279,7 @@ function fieldHtml(f, e) {
   const id = `e-${f.id}`;
   const value = f.get?.(e);
   if (f.type === 'moves') return moveChips(e);
+  if (f.type === 'canvas') return `<p class="sub">${esc(e.extra.canvas.course)}. <a class="lnk" href="${esc(safeUrl(e.extra.canvas.url))}" target="_blank" rel="noopener">Open on Canvas</a></p>`;
   if (f.type === 'tint') return tintPicker({ e, start: occurrenceOn(e, openedFrom) || dayOf(e) });
   if (f.type === 'title') return `<label class="sr" for="${id}">Name</label><textarea class="big" id="${id}" data-field="title" rows="1">${esc(value)}</textarea>`;
   if (f.type === 'area') return `<div class="stack"><label for="${id}">${f.label}</label><textarea id="${id}" data-field="${f.id}" rows="${f.tall ? 9 : 4}">${esc(value)}</textarea></div>`;

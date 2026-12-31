@@ -159,6 +159,23 @@ delete the secret; the job then removes its file.
 The job uses GitHub's smallest runner for about a minute each time: roughly $3 of the
 $12 of private-repo use that GitHub Free included each month in December 2026.
 
+### 7. Canvas (optional)
+
+If your school uses Canvas, assignments with a due date can become tasks by themselves,
+each with its deadline, in the project you pick for that class. It uses the same job as
+Google Calendar, so do steps 1 and 4 above if you haven't.
+
+1. In Canvas on a computer: **Calendar → Calendar Feed**. Copy the link.
+2. In the data repo: **Settings → Secrets and variables → Actions → New repository
+   secret**, named `CANVAS_URL`. The link works like a password, so keep it nowhere else.
+3. In the app: **Settings → Canvas → Get assignments now**. A few minutes later Today asks
+   which project each class goes to. You can leave a class out, or change it later.
+
+When a teacher moves a due date or renames an assignment, the task follows. Anything you
+change yourself stays, and a task you delete doesn't come back. If an assignment is taken
+down, its task says so instead of vanishing. Canvas's feed doesn't include assignments
+with no due date, or say what you've handed in, so cross those off yourself.
+
 ## How sync works
 
 - Every change is saved in the browser at once, then sent to GitHub after a few
@@ -169,7 +186,7 @@ $12 of private-repo use that GitHub Free included each month in December 2026.
 - Coming back to the page fetches what other devices have done.
 - If two devices changed the same file, the app fetches the other version, merges
   item by item (the newest edit of each item wins, and deletions are remembered for
-  60 days) and tries again.
+  60 days, or 400 for an assignment from Canvas) and tries again.
 - Offline changes wait in the browser and go up later. A line at the top of the page
   says so; when everything is fine there is no line.
 
@@ -206,6 +223,7 @@ Run the tests, which need only Node and never touch the network:
 node test/smoke.mjs
 node test/sync.mjs
 node test/calendar.mjs
+node test/canvas.mjs
 node test/login.mjs
 ```
 
@@ -225,6 +243,7 @@ src/
   github.js      sync
   login.js       signing in with an email and password; config.js says where
   google.js      events copied from Google Calendar
+  canvas.js      assignments from Canvas as tasks; courses.js picks a project for each class
   daygrid.js     where things go in the calendar's week
   colors.js      colors picked for events; tint.js is what they're picked from
   money.js       sums and due dates for the money page
@@ -236,7 +255,7 @@ src/
   models.js      the shape above, and repeats
   habits.js, utils.js
 sw.js            keeps a copy so the app opens offline
-calendar-job/    the optional Google Calendar job, for the data repo
+calendar-job/    the optional Google Calendar and Canvas job, for the data repo
 test/            Node tests
 ```
 

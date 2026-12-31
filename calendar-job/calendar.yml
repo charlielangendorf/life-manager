@@ -25,7 +25,9 @@ jobs:
       - name: Read the calendar
         run: node .github/calendar.mjs
         env:
-          CALENDAR_URLS: ${{ secrets.CALENDAR_URLS }}
+          CALENDAR_URLS: |
+            ${{ secrets.CALENDAR_URLS }}
+            ${{ secrets.CANVAS_URL }}
           CALENDAR_FILE: calendar.json # add the folder here if the planner uses one
       - name: Save it if anything changed
         run: |

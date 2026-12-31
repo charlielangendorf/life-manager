@@ -252,6 +252,7 @@ export function row(e, { day = '', start, ghost = false, tag = true, due = false
   if (open && deadlineOf(e)) under = soon ? deadline(e) + under : under + deadline(e);
   // Anything due in the next three days plainly has to be started now.
   if (soon && !dayOf(e) && deadlineOf(e).slice(0, 10) > addDays(todayKey(), 3)) under += `<span class="when">Start ${esc(startDay(e) <= todayKey() ? 'today' : relDay(startDay(e)))}</span>`;
+  if (open && e.extra?.canvas?.gone) under += '<span class="when late">No longer on Canvas</span>';
   if (next) under = `<span class="when next">Next step</span>${under}`;
   const { count, names } = movable ? subtasks(e) : { count: '', names: '' };
   return `<li class="row ${open ? '' : 'done'} ${ghost ? 'ghost' : ''}" data-do="open" data-id="${esc(e.id)}" ${movable ? 'draggable="true"' : ''}>

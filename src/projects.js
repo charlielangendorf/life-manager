@@ -50,7 +50,10 @@ function rename(from, to) {
   const old = entryOf(from);
   act(other ? `Moved into ${other}` : 'Renamed', () => {
     const into = other && ensureProject(other);
-    if (into && old) store.update(into.id, { extra: { ...into.extra, sections: [...sectionsOf(other), ...sectionsOf(from)] } });
+    if (into && old) {
+      const courses = [...(into.extra.canvas || []), ...(old.extra?.canvas || [])];
+      store.update(into.id, { extra: { ...into.extra, sections: [...sectionsOf(other), ...sectionsOf(from)], ...(courses.length && { canvas: courses }) } });
+    }
     for (const e of store.entities.filter((x) => inProject(x, from))) store.update(e.id, { project: other || to });
     if (other && old) store.remove(old.id);
     else if (old) store.update(old.id, { title: to });

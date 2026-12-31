@@ -5,7 +5,10 @@ import { createEntity, spawnNext } from './models.js';
 
 const DATA_KEY = 'lifeman.data.v1';
 const SETTINGS_KEY = 'lifeman.settings.v1';
-const TOMBSTONE_TTL_MS = 1000 * 60 * 60 * 24 * 60; // 60 days
+const DAY_MS = 1000 * 60 * 60 * 24;
+// How long a deletion is remembered. Canvas goes on listing an assignment until
+// it's over, so a deleted one is remembered for longer, or it would come back.
+const keepFor = (id) => (id.startsWith('canvas-') ? 400 : 60) * DAY_MS;
 
 // type -> remote file. Tasks and events share one, since both sit on the
 // calendar; every other kind gets its own.
@@ -299,9 +302,8 @@ class Store {
   }
 
   pruneTombstones() {
-    const cutoff = new Date(Date.now() - TOMBSTONE_TTL_MS).toISOString();
     for (const [id, ts] of Object.entries(this.deleted)) {
-      if (ts < cutoff) delete this.deleted[id];
+      if (ts < new Date(Date.now() - keepFor(id)).toISOString()) delete this.deleted[id];
     }
   }
 

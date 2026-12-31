@@ -1,6 +1,7 @@
 // Copies events from Google Calendar (or any iCal address) into calendar.json,
-// which the planner shows but never changes. Runs on GitHub, inside the private
-// data repo: see calendar.yml. It needs nothing but Node.
+// which the planner shows but never changes. Assignments from a Canvas feed are
+// listed apart, for the planner to turn into tasks. Runs on GitHub, inside the
+// private data repo: see calendar.yml. It needs nothing but Node.
 //
 // The addresses come from the repo secret CALENDAR_URLS, one per line. They are
 // as good as a password, so they are never printed, and neither are events.
@@ -109,6 +110,7 @@ function readEvent(props, home, me) {
     uid: first('UID')?.value || '',
     title: plain(first('SUMMARY')?.value || '').replace(/\s+/g, ' ') || '(No title)',
     where: place(plain(first('LOCATION')?.value || '')),
+    url: first('URL')?.value.trim() || '',
     start,
     length: wholeDay ? Math.max(DAY, length) : Math.max(0, length),
     rule: first('RRULE')?.value || '',
@@ -285,6 +287,28 @@ export function between({ events }, from, to) {
   return { events: out, unread };
 }
 
+// ---- assignments from Canvas ----
+
+const ASSIGNMENT = /^event-(assignment|assignment-override|sub-assignment)-(\d+)$/;
+const isDue = (e) => ASSIGNMENT.test(e.uid) && !e.off;
+
+// Canvas writes 'Essay 1 [ENGL 101]', or 'Essay 1 (Section 2) [ENGL 101]' for a
+// date that's only for some. The id in such a one is the exception's, but the
+// link has the assignment's own, which stays the same whatever the date does.
+function assignment(e) {
+  const [, kind, id] = e.uid.match(ASSIGNMENT);
+  const [, title, course] = e.title.match(/^(.*\S)\s*\[([^\]]*)\]$/) || [null, e.title, ''];
+  const own = kind !== 'sub-assignment' && e.url.match(/#assignment_(\d+)$/)?.[1];
+  const link = e.url.match(/^(https:\/\/[^/]+)\/calendar\?.*\bcourse_(\d+)\b.*#assignment_(\d+)$/);
+  return {
+    key: own || { assignment: '', 'assignment-override': 'o', 'sub-assignment': 's' }[kind] + id,
+    title: kind === 'assignment-override' ? title.replace(/(\S)\s*\([^()]*\)$/, '$1') : title,
+    course: course || 'Canvas',
+    due: e.start.seconds === null ? dayText(e.start.day) : isoMinute(at(e.start)),
+    ...(link && { url: `${link[1]}/courses/${link[2]}/assignments/${link[3]}` }),
+  };
+}
+
 // ---- the job itself ----
 
 const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
@@ -319,19 +343,23 @@ export function build(calendars, now = new Date()) {
   const from = dayNumber(y, m - 1, 1);
   const to = dayNumber(y + 1, m + 1, 1);
   let unread = 0;
+  const canvas = calendars.filter((c) => c.canvas);
+  const due = [...new Map(canvas.flatMap((c) => c.events.filter(isDue).map(assignment)).map((x) => [x.key, x])).values()]
+    .sort((a, b) => a.due.localeCompare(b.due) || a.key.localeCompare(b.key));
   let events = calendars.flatMap((calendar, i) => {
-    const found = between(calendar, from, to);
+    const found = between(calendar.canvas ? { events: calendar.events.filter((e) => !isDue(e)) } : calendar, from, to);
     unread += found.unread;
     return found.events.map((e) => ({ ...e, ...(calendars.length > 1 && { in: i }) }));
   }).sort((a, b) => a.start.localeCompare(b.start) || a.title.localeCompare(b.title));
-  const head = JSON.stringify(calendars.map(({ name, google }) => ({ name, google })));
-  const write = () => `{"version":1,"calendars":${head},"events":[\n${events.map((e) => JSON.stringify(e)).join(',\n')}\n]}\n`;
+  const head = JSON.stringify(calendars.map((c) => (c.canvas ? { name: 'Canvas', google: false, canvas: true } : { name: c.name, google: c.google })));
+  const lines = (list) => `[\n${list.map((x) => JSON.stringify(x)).join(',\n')}\n]`;
+  const write = () => `{"version":1,"calendars":${head},${canvas.length ? `"due":${lines(due)},` : ''}"events":${lines(events)}}\n`;
   let text = write();
-  while (Buffer.byteLength(text) > MAX_BYTES) {
+  while (Buffer.byteLength(text) > MAX_BYTES && events.length) {
     events = events.slice(0, Math.floor(events.length * 0.8)); // the furthest off go first
     text = write();
   }
-  return { text, count: events.length, unread };
+  return { text, count: events.length, due: due.length, unread };
 }
 
 async function main() {
@@ -347,13 +375,13 @@ async function main() {
     const url = URL.parse(raw.replace(/^webcal:/i, 'https:'));
     if (url?.protocol !== 'https:') throw new Error(`Calendar ${i + 1}: that isn't an https address.`);
     const owner = ownerOf(url);
-    calendars.push({ ...readCalendar(await download(url, i + 1), owner), google: url.hostname === 'calendar.google.com' });
+    calendars.push({ ...readCalendar(await download(url, i + 1), owner), google: url.hostname === 'calendar.google.com', canvas: url.pathname.startsWith('/feeds/calendars/') });
   }
-  const { text, count, unread } = build(calendars);
+  const { text, count, due, unread } = build(calendars);
   let old = '';
   try { old = readFileSync(file, 'utf8'); } catch { /* the first time */ }
   if (text !== old) writeFileSync(file, text);
-  console.log(`Events: ${count}. Calendars: ${urls.length}.${text === old ? ' Nothing new.' : ''}`);
+  console.log(`Events: ${count}. Assignments: ${due}. Calendars: ${urls.length}.${text === old ? ' Nothing new.' : ''}`);
   if (unread) console.log(`Repeating events with a rule this can't read, shown on their first day only: ${unread}.`);
 }
 

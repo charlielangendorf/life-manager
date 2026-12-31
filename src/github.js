@@ -225,6 +225,7 @@ class GitHubSync {
     const { status, doc } = await this.fetchFile(CALENDAR_FILE);
     if (status === 200 && Array.isArray(doc?.events) && Array.isArray(doc.calendars)) {
       setGoogle(doc);
+      this.onCalendar?.();
       this.askCalendar();
     } else if (status === 404) setGoogle(null);
     else this.calendarAt = 0;

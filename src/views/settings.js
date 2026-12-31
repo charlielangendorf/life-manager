@@ -5,6 +5,7 @@ import { calendars, setGoogle } from '../google.js';
 import { loginReady, signedIn, signIn, signOut, sendReset, saveConnection, allSaved } from '../login.js';
 import { esc, download, plural, todayKey } from '../utils.js';
 import { $, actions, toast } from '../ui.js';
+import { courseList } from '../courses.js';
 
 // index.html does the same before the first paint. With neither set, the
 // colours follow the device by themselves.
@@ -23,12 +24,32 @@ function connection() {
   return `Connected${at}.`;
 }
 
+// A page of the data repo on GitHub.
+function link(path, label) {
+  const { owner, repo } = sync.config();
+  return `<a href="${esc(`https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}${path}`)}" target="_blank" rel="noopener">${label}</a>`;
+}
+
+function canvasHelp() {
+  if (!sync.configured()) return '';
+  const on = calendars()?.some((c) => c.canvas);
+  const list = courseList();
+  const steps = `<ol class="steps">
+      <li>On a computer, open Canvas, choose <b>Calendar</b>, press <b>Calendar Feed</b> on the right, and copy the link it shows.</li>
+      <li>Open ${link('/settings/secrets/actions/new', 'a new secret')} in your data repo, name it <b>CANVAS_URL</b>, paste the link as the secret, and press <b>Add secret</b>.</li>
+      <li>Come back here and press <b>Get assignments now</b>.</li></ol>
+      <p><button type="button" class="lnk" data-do="askcalendar" data-k="assignments">Get assignments now</button></p>
+      <p class="note">Anyone with that link can see your class calendar, so don’t paste it anywhere else, including here.</p>`;
+  return `<h2>Canvas</h2>
+    <p class="sub">${on ? 'Assignments become tasks, and a due date your teacher moves will move here too. Canvas doesn’t say what you’ve handed in, so cross those off yourself.' : 'Assignments from your classes can become tasks by themselves.'}</p>
+    ${on ? `${list.map(({ course, to }) => `<p class="sub"><b>${esc(course)}</b> ${to ? `goes to ${esc(to)}` : to === '' ? 'is left out' : 'has no project yet'}</p>`).join('') || '<p class="sub">No assignments with a due date yet.</p>'}
+    <p class="btns">${list.length ? '<button type="button" class="lnk" data-do="courses">Choose where classes go</button>' : ''}<button type="button" class="lnk" data-do="askcalendar" data-k="assignments">Get assignments now</button></p>` : `<details><summary>Set it up</summary>${steps}</details>`}`;
+}
+
 function googleHelp() {
   if (!sync.configured()) return '';
-  const { owner, repo } = sync.config();
-  const site = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
-  const link = (path, label) => `<a href="${esc(site + path)}" target="_blank" rel="noopener">${label}</a>`;
-  const list = calendars();
+  const all = calendars()?.filter((c) => !c.canvas);
+  const list = all?.length ? all : null;
   const names = list?.map((c) => c.name).filter(Boolean).join(', ');
   return `<h2>Google Calendar</h2>
     <p class="sub">${list ? `Showing ${names ? esc(names) : 'your events'}. New events are copied when you open the app, which takes a minute or two.` : 'Your events can show up next to your tasks. They stay read-only here.'}</p>
@@ -97,6 +118,7 @@ export function settings() {
     </form>${close}
     <details><summary>How this works</summary><p class="note">Your items are kept as files in a private GitHub repo, and each change is saved there as a commit. Make a fine-grained token on GitHub (Settings, Developer settings, Fine-grained tokens) that can reach only that repo, with Contents set to read and write. ${loginReady() ? 'The token is kept in this browser and, if you sign in, with your login at Google Firebase, where only you can read it. Your items never go there.' : 'The token stays in this browser and is only ever sent to api.github.com.'}</p></details>
     ${googleHelp()}
+    ${canvasHelp()}
     <h2>Look</h2><div class="opts" role="group" aria-label="Look">${[['system', 'Same as device'], ['light', 'Light'], ['dark', 'Dark']].map(([k, label]) => `<button type="button" class="chip ${(s.theme || 'system') === k ? 'on' : ''}" data-do="theme" data-k="${k}" aria-pressed="${(s.theme || 'system') === k}">${label}</button>`).join('')}</div>
     <h2>Your data</h2><p class="sub">${plural(store.entities.length, 'item')} on this device.</p>
     <p class="btns"><button type="button" class="chip" data-do="exportjson">Save a copy</button><button type="button" class="chip" data-do="exportcsv">Save as a spreadsheet</button><label class="chip file">Add from a copy<input type="file" id="s-import" class="sr" accept=".json,application/json"></label></p>
@@ -154,8 +176,8 @@ export async function importFile(input) {
 }
 
 Object.assign(actions, {
-  async askcalendar() {
-    toast(await sync.askCalendar(60000) ? 'New events will show up in a minute or two' : 'That didn’t work. Try again in a moment');
+  async askcalendar({ dataset }) {
+    toast(await sync.askCalendar(60000) ? `New ${dataset.k || 'events'} will show up in a minute or two` : 'That didn’t work. Try again in a moment');
   },
   theme({ dataset }) {
     saveSettings({ theme: dataset.k });
