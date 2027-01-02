@@ -22,6 +22,10 @@ jobs:
     timeout-minutes: 25 # linking a bank waits for you to sign in
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Stops here, before your Plaid keys are handed over, if bank.mjs isn't the version
+      # this file was written for. The app's own token can't edit this file.
+      - name: Check that the code hasn't been changed
+        run: echo "5b6b9813a7ce51d78da41a99ad11ba468ee7cb92d5357bd43ebedc2e8f3de89e  .github/bank.mjs" | sha256sum --check --strict
       - name: Read the balances
         run: node .github/bank.mjs
         env:

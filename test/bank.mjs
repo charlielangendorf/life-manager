@@ -3,6 +3,7 @@
 // bank. Run: node test/bank.mjs
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -166,6 +167,13 @@ for (const url of ['https://plaid.com.example.org/x', 'http://secure.plaid.com/x
 assert.deepEqual(bank.setBank({ at: '2027-01-02T10:00:00Z', banks: from, page: null, said: { ask: mine, code: 'added' } }), { ask: mine, code: 'added', want: 'link' });
 assert.equal(bank.progress(), '');
 assert.equal(bank.setBank({ at: '2027-01-02T10:00:00Z', banks: [] }), null); // the same copy again
+
+// ---- the workflow only runs the code it was written for ----
+const code = readFileSync('bank-job/bank.mjs');
+const flow = readFileSync('bank-job/bank.yml', 'utf8');
+const sum = createHash('sha256').update(code).digest('hex');
+assert.ok(flow.includes(`echo "${sum}  .github/bank.mjs" | sha256sum --check --strict`), `bank.mjs changed: put ${sum} in bank.yml`);
+assert.ok(flow.indexOf('sha256sum') < flow.indexOf('secrets.PLAID'), 'the check comes before the keys');
 
 console.log('All bank tests passed.');
 process.exit(0);

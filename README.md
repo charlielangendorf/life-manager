@@ -208,8 +208,9 @@ Who sees what:
 - **GitHub** runs the job, so the numbers pass through its computer for a few seconds. What
   the job saves is scrambled for your passphrase, and its log only has counts in it.
   Plaid's pass for each bank is saved scrambled with your Plaid secret.
-- **Anyone who can change files in the data repo** could change what the job does, so keep
-  that to yourself.
+- **The app's own token** can change files in the data repo, but not the workflow, and the
+  workflow stops if `bank.mjs` isn't the version it was written for. So always update the
+  two files together. Someone with your GitHub login could still change both.
 - **Your own devices** keep an open copy while they're unlocked. **Lock this device** in
   Settings takes it off.
 
