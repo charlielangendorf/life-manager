@@ -5,6 +5,8 @@
 import { store, loadSettings, saveSettings } from './store.js';
 import { sync } from './github.js';
 import { setGoogle } from './google.js';
+import { dropKey } from './lock.js';
+import { clearBank } from './bank.js';
 import { LOGIN } from './config.js';
 
 const PARTS = ['owner', 'repo', 'branch', 'dir', 'token'];
@@ -124,6 +126,8 @@ export function signOut() {
   sync.resetConnection();
   store.clearLocal();
   setGoogle(null);
+  clearBank();
+  dropKey({ all: true });
 }
 
 // GitHub turned the token down: it may have been replaced on another device.

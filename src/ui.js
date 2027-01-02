@@ -124,6 +124,9 @@ export function finishDialog() {
 
 export const closeButton = `<button type="button" class="icon" data-do="close" aria-label="Close">${ICON.close}</button>`;
 
+// One line of a form.
+export const field = (id, label, value, hint, type = 'text', fill = 'off') => `<div class="fld"><label for="${id}">${label}</label><input id="${id}" type="${type}" value="${esc(value)}" placeholder="${esc(hint)}" autocomplete="${fill}" autocapitalize="off" spellcheck="false"></div>`;
+
 // ---- projects ----
 
 // Its own colour if one was picked, or else the next of the first seven.

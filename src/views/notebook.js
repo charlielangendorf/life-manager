@@ -12,6 +12,7 @@ import { stepsOf } from '../ahead.js';
 import { goalCard, goalHome, entryFor, soFar } from './plan.js';
 import { weekPlan } from './week.js';
 import { finances, addMoney } from './money.js';
+import { hasLock } from '../lock.js';
 
 // ---- which pages exist ----
 
@@ -26,7 +27,7 @@ const PAGES = {
   trips: { name: 'Trips', view: trips, type: 'trip', off: true },
 };
 
-const used = (key) => PAGES[key].type && store.all(PAGES[key].type).length > 0;
+const used = (key) => (PAGES[key].type && store.all(PAGES[key].type).length > 0) || (key === 'money' && hasLock());
 
 // Shown if it has anything in it, or if it was switched on by hand.
 function shown(key) {

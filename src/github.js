@@ -7,6 +7,8 @@
 // again as separate files. The old file is left where it is.
 import { store, loadSettings, DATA_FILES, LEGACY_FILE } from './store.js';
 import { CALENDAR_FILE, ASK_FILE, setGoogle } from './google.js';
+import { BANK_FILE, BANK_ASK } from './bank.js';
+import { hasLock, isLocked, isSealed, learnLock, openBox, openMoney, sealMoney } from './lock.js';
 import { debounce } from './utils.js';
 
 const API = 'https://api.github.com';
@@ -15,6 +17,8 @@ const RETRY_DELAY = 30000;
 const CALENDAR_AGE = 10 * 60000;
 const ASK_AGE = 30 * 60000;  // how old the copy of Google Calendar may get while the app is in use
 const ASK_WAITS = [30000, 45000, 90000]; // when to look for the new one
+const MONEY_FILE = 'finance.json';   // scrambled, once there's a passphrase: see lock.js
+export const LOCK_FILE = 'money-lock.json';
 const KEEPALIVE_MAX = 60000; // browsers refuse larger requests from a closing page
 
 function encodeBase64(str) {
@@ -44,6 +48,7 @@ class GitHubSync {
     this.askedAt = 0;    // when a fresh copy of Google Calendar was last asked for
     this.asking = null;
     this.askTimer = null;
+    this.bankAt = 0;
     this.renew = null;   // looks for a newer token, if there's a login (login.js)
     this.retryTimer = null;
     this.pushSoon = debounce(() => this.push(), PUSH_DELAY);
@@ -103,6 +108,12 @@ class GitHubSync {
     return `${API}/repos/${owner}/${repo}/contents/${path}${ref}`;
   }
 
+  // A page of the data repo on GitHub.
+  page(path) {
+    const { owner, repo } = this.config();
+    return `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}${path}`;
+  }
+
   resetConnection() {
     this.pushSoon.cancel();
     clearTimeout(this.retryTimer);
@@ -111,6 +122,7 @@ class GitHubSync {
     this.lastPullAt = 0;
     this.calendarAt = 0;
     this.askedAt = 0;
+    this.bankAt = 0;
     clearTimeout(this.askTimer);
     this.setStatus(this.configured() ? 'syncing' : 'local');
   }
@@ -138,7 +150,8 @@ class GitHubSync {
     for (const file of store.filesWithContent()) this.markDirty(file, text);
   }
 
-  commitMessage(changes) {
+  commitMessage(changes, file) {
+    if (file === MONEY_FILE && hasLock()) return 'Update money'; // names of bills and cards stay out of it
     const lines = [...changes.values()].map((c) => c.text);
     if (lines.length === 1) return lines[0];
     return `${lines.length} changes: ${lines.slice(0, 3).join('; ')}${lines.length > 3 ? '…' : ''}`;
@@ -157,9 +170,11 @@ class GitHubSync {
     if (!res.ok) return { status: res.status, doc: null };
     try {
       const json = await res.json();
-      const doc = JSON.parse(decodeBase64(json.content));
+      const text = decodeBase64(json.content);
+      const sealed = isSealed(text);
+      const doc = sealed ? await openMoney(text) : JSON.parse(text);
       this.shas[file] = json.sha;
-      return { status: 200, doc };
+      return { status: 200, doc, sealed }; // sealed without a doc: this device can't open it
     } catch {
       return { status: -1, doc: null }; // there, but unreadable
     }
@@ -191,7 +206,7 @@ class GitHubSync {
     if (this.pushing) await this.pushing;
     this.setStatus('syncing');
 
-    const results = await Promise.all(DATA_FILES.map(async (file) => ({ file, ...(await this.fetchFile(file)) })));
+    const results = await Promise.all([LOCK_FILE, ...DATA_FILES].map(async (file) => ({ file, ...(await this.fetchFile(file)) })));
     const has = (...codes) => results.some((r) => codes.includes(r.status));
     if (has(0)) return this.fail('Couldn’t reach GitHub');
     if (has(401)) return (await this.renewed()) ? this.doPull() : this.fail('GitHub didn’t accept the token');
@@ -199,20 +214,25 @@ class GitHubSync {
     const odd = results.find((r) => r.status !== 200 && r.status !== 404);
     if (odd) return this.fail(`GitHub answered with error ${odd.status}`);
 
+    this.takeLock(results.shift());
     const found = results.filter((r) => r.status === 200);
     if (!found.length && !(await this.firstConnection())) return false;
 
     // Merge everything first, then send up any file where this device has
     // something GitHub doesn't, such as edits made offline.
-    store.batch(() => found.forEach((r) => store.mergeRemote(r.doc)));
-    for (const { file, status, doc } of results) {
-      if (this.waiting[file]) continue;
-      if (status === 200 ? !store.matchesFile(file, doc) : found.length && store.filesWithContent().includes(file)) {
+    store.batch(() => found.forEach((r) => r.doc && store.mergeRemote(r.doc)));
+    for (const { file, status, doc, sealed } of results) {
+      if (this.waiting[file] || (file === MONEY_FILE && isLocked())) continue;
+      // Money still in the open, or under an older passphrase, goes up again.
+      if (file === MONEY_FILE && status === 200 && hasLock() && !(sealed && doc)) {
+        if (store.filesWithContent().includes(file)) this.markDirty(file, 'Lock money');
+      } else if (status === 200 ? !store.matchesFile(file, doc) : found.length && store.filesWithContent().includes(file)) {
         this.markDirty(file, 'Sync changes made on this device');
       }
     }
     this.lastPullAt = Date.now();
     this.pullCalendar();
+    this.pullBank();
     if (!this.dirty) this.setStatus('saved');
     return true;
   }
@@ -248,23 +268,59 @@ class GitHubSync {
       this.askedAt = last;
       return true;
     }
-    if (this.pushing) await this.pushing; // two saves at once would trip over each other
-    const { branch } = this.config();
     const at = new Date();
-    const res = await fetch(this.fileUrl(ASK_FILE, false), {
-      method: 'PUT',
-      headers: this.headers(),
-      body: JSON.stringify({
-        message: 'Ask for new events from Google Calendar',
-        content: encodeBase64(JSON.stringify({ at: at.toISOString() })),
-        ...(status === 200 && { sha: this.shas[ASK_FILE] }),
-        ...(branch && { branch }),
-      }),
-    });
-    if (!res.ok) return false;
+    if (!await this.putSmall(ASK_FILE, { at: at.toISOString() }, 'Ask for new events from Google Calendar')) return false;
     this.askedAt = at.getTime();
     this.watchCalendar();
     return true;
+  }
+
+  // A file that isn't part of the planner's data. fetchFile has to go first, for its sha.
+  async putSmall(file, doc, message) {
+    if (this.pushing) await this.pushing; // two saves at once would trip over each other
+    const { branch } = this.config();
+    const res = await fetch(this.fileUrl(file, false), {
+      method: 'PUT',
+      headers: this.headers(),
+      body: JSON.stringify({
+        message, content: encodeBase64(JSON.stringify(doc)), ...(this.shas[file] && { sha: this.shas[file] }), ...(branch && { branch }),
+      }),
+    });
+    if (res.ok) this.shas[file] = (await res.json()).content.sha;
+    return res.ok;
+  }
+
+  // ---- money's lock and the bank ----
+
+  takeLock({ status, doc }) {
+    if (status === 200 && learnLock(doc)) this.onLock?.();
+  }
+
+  // The lock as it is now, or null; false if GitHub can't say.
+  async readLock() {
+    const found = await this.fetchFile(LOCK_FILE);
+    if (found.status === 404) return null;
+    this.takeLock(found);
+    return found.status === 200 ? found.doc : false;
+  }
+
+  // Balances are an extra, like the calendar. Returns whether there was a copy.
+  async pullBank(maxAge = CALENDAR_AGE) {
+    if (!hasLock() || isLocked() || Date.now() - this.bankAt < maxAge) return false;
+    this.bankAt = Date.now();
+    const { status, doc } = await this.fetchFile(BANK_FILE);
+    const copy = status === 200 && await openBox('bank', doc?.box).catch(() => null);
+    if (copy) this.onBank?.(copy);
+    else if (status !== 200 && status !== 404) this.bankAt = 0;
+    return Boolean(copy);
+  }
+
+  // Returns when it was asked, which the job repeats in its answer.
+  async askBank(want, link) {
+    const { status } = await this.fetchFile(BANK_ASK);
+    if (status !== 200 && status !== 404) return '';
+    const at = new Date().toISOString();
+    return await this.putSmall(BANK_ASK, { at, want, ...(link && { link }) }, 'Ask the bank job').catch(() => false) ? at : '';
   }
 
   // The job takes a little while. Nothing says when it's done, so look a few times.
@@ -318,8 +374,9 @@ class GitHubSync {
       // its way starts a new list, so it can't be mistaken for already sent.
       const changes = this.waiting[file];
       delete this.waiting[file];
+      if (file === MONEY_FILE && isLocked()) continue; // kept here, and compared again once it's unlocked
       try {
-        await this.putFile(file, this.commitMessage(changes));
+        await this.putFile(file, this.commitMessage(changes, file));
       } catch (err) {
         this.waiting[file] = new Map([...changes, ...(this.waiting[file] || [])]);
         this.fail(err instanceof TypeError ? 'Couldn’t reach GitHub' : err.message);
@@ -334,9 +391,10 @@ class GitHubSync {
   async putFile(file, message) {
     const { branch } = this.config();
     for (let attempt = 0; ; attempt += 1) {
+      const doc = store.docForFile(file);
       const body = JSON.stringify({
         message,
-        content: encodeBase64(JSON.stringify(store.docForFile(file), null, 2)),
+        content: encodeBase64(file === MONEY_FILE && hasLock() ? await sealMoney(doc) : JSON.stringify(doc, null, 2)),
         ...(this.shas[file] && { sha: this.shas[file] }),
         ...(branch && { branch }),
       });
@@ -351,6 +409,11 @@ class GitHubSync {
         // Another device wrote this file first: take theirs, merge, try again.
         const fresh = await this.fetchFile(file);
         if (fresh.doc) store.mergeRemote(fresh.doc);
+        else if (fresh.sealed) {
+          // Locked on another device since the last look.
+          await this.readLock();
+          if (isLocked()) return;
+        }
         continue;
       }
       if (res.status === 401 && attempt === 0 && await this.renewed()) continue;

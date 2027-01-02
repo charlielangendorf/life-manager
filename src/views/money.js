@@ -7,9 +7,11 @@ import { store } from '../store.js';
 import { esc, cap, uid, todayKey, addMonths, fmt, shortDay, relDay, daysBetween, ordinal, money, dollars, toNumber } from '../utils.js';
 import { parseMoney, parseBill } from '../parse.js';
 import { standing, comparable, perMonth, spending, matchLine } from '../money.js';
-import { balanceDays as days, accountsNow as accounts, billDue, cardDue, nextUnpaid, isPaid, setPaid } from '../dues.js';
+import { balanceDays as days, accountsNow as accounts, saveAccounts, billDue, cardDue, nextUnpaid, isPaid, setPaid } from '../dues.js';
 import { $, ICON, actions, act, toast, noteRow, fold } from '../ui.js';
 import { openEditor, openNew } from '../editor.js';
+import { isLocked } from '../lock.js';
+import { unlockBox, bankNotes } from './banks.js';
 
 const kind = (k) => store.all('finance').filter((e) => e.extra?.kind === k);
 const budgets = () => kind('budget').filter((e) => e.extra.month).sort((a, b) => b.extra.month.localeCompare(a.extra.month));
@@ -65,7 +67,7 @@ function purse() {
 function accountRow(a, n) {
   const due = a.owed && a.dueDay && Number(a.amount) > 0 ? nextUnpaid(cardDue(a)) : '';
   const soon = due && daysBetween(todayKey(), due) <= 3;
-  return `<li class="row"><div class="what"><button type="button" class="ttl" data-do="balances">${esc(a.name)}</button>${due ? `<span class="when ${soon ? 'late' : ''}">Due ${esc(relDay(due))}</span>` : ''}</div>${amount('balance', n, a.amount, `${a.owed ? 'Owed on' : 'In'} ${a.name}`)}</li>`;
+  return `<li class="row"><div class="what"><button type="button" class="ttl" data-do="balances">${esc(a.name)}</button>${due ? `<span class="when ${soon ? 'late' : ''}">Due ${esc(relDay(due))}</span>` : ''}</div>${a.bank ? `<span class="sum">${money(a.amount)}</span>` : amount('balance', n, a.amount, `${a.owed ? 'Owed on' : 'In'} ${a.name}`)}</li>`;
 }
 
 function accountList(owed) {
@@ -122,9 +124,11 @@ function budget() {
 // ---- the page ----
 
 export function finances() {
+  // A device that still has its own copy goes on showing it above an empty lock.
+  if (isLocked() && !store.all('finance').length) return unlockBox();
   const past = days().slice(1);
   const history = `<ul>${past.map((d) => noteRow(d, { title: shortDay(d.date.slice(0, 10)), under: (d.extra.accounts || []).map((a) => a.name).filter(Boolean).join(', '), side: `<span class="sum">${money(standing(d.extra.accounts).left)}</span>` })).join('')}</ul>`;
-  return `<div id="purse">${purse()}</div><div class="ledger"><div>
+  return `${unlockBox()}<div id="purse">${purse()}</div>${bankNotes()}<div class="ledger"><div>
     <section><div class="th"><h2>Accounts</h2>${plus('account', 'Add an account')}</div>${form('account')}${accountList(false) || none('What’s in each account. Type over a number when it changes.')}</section>
     <section><div class="th"><h2>Credit cards</h2>${plus('card', 'Add a credit card')}</div>${form('card')}${accountList(true) || none('What you owe on each card, and when it’s due.')}</section>
     ${fold('balances', 'Earlier', past.length, history)}
@@ -132,15 +136,6 @@ export function finances() {
 }
 
 // ---- saving ----
-
-// Today's entry, made from the last one the first time something changes.
-function saveAccounts(change, options) {
-  const today = todayKey();
-  const last = days()[0];
-  const list = change(structuredClone(accounts()));
-  if (last?.date.slice(0, 10) === today) store.update(last.id, { extra: { ...last.extra, accounts: list } }, options);
-  else store.add({ type: 'finance', title: `Net worth ${today}`, date: today, extra: { kind: 'networth', accounts: list } }, options);
-}
 
 function saveBudget(change, options) {
   const month = monthShown();

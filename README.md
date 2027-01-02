@@ -176,6 +176,46 @@ change yourself stays, and a task you delete doesn't come back. If an assignment
 down, its task says so instead of vanishing. Canvas's feed doesn't include assignments
 with no due date, or say what you've handed in, so cross those off yourself.
 
+### 8. A passphrase on Money, and your banks (optional)
+
+**The passphrase.** In the app: **Settings → Money → Lock Money**. From then on
+`finance.json` is scrambled before it leaves your device, and can't be read on GitHub
+without the passphrase. Each device asks for it once. It isn't saved anywhere, and nobody
+can reset it, so keep it in a password manager. A device that's still unlocked can set a
+new one. Versions of `finance.json` from before you locked it stay readable in the data
+repo's history.
+
+**Your banks.** Accounts and cards can fill themselves in through [Plaid](https://plaid.com),
+whose free Trial plan covers 10 bank logins. Lock Money first.
+
+1. Put two files in your data repo, by hand on github.com: copy `bank-job/bank.mjs` to
+   `.github/bank.mjs`, and `bank-job/bank.yml` to `.github/workflows/bank.yml`. If the
+   planner uses a folder, change `BANK_DIR` in the second one.
+2. Make a Plaid account and ask for the Trial plan. In its dashboard, pick a use case under
+   **Link → Link customization → Data transparency** and publish it.
+3. In the data repo: **Settings → Secrets and variables → Actions**. Save Plaid's client ID
+   as `PLAID_CLIENT_ID` and its Production secret as `PLAID_SECRET`.
+4. In the app: **Settings → Money → Link a bank**. A minute later there's a button to
+   Plaid's own page, where you sign in to your bank. Then pick where each account goes.
+
+Balances are read once a day, and when you press **Update now**. To try it first with
+Plaid's made-up banks, set `PLAID_ENV` to `sandbox` and use the Sandbox secret.
+
+Who sees what:
+
+- **Plaid** handles your bank login, and sees your balances, card due dates and contact
+  details. The job never asks it for purchases, and nothing here can move money.
+- **GitHub** runs the job, so the numbers pass through its computer for a few seconds. What
+  the job saves is scrambled for your passphrase, and its log only has counts in it.
+  Plaid's pass for each bank is saved scrambled with your Plaid secret.
+- **Anyone who can change files in the data repo** could change what the job does, so keep
+  that to yourself.
+- **Your own devices** keep an open copy while they're unlocked. **Lock this device** in
+  Settings takes it off.
+
+Removing a bank doesn't give its place in the Trial plan back. When a bank asks for a new
+sign-in, use **Sign in again** instead of linking it a second time.
+
 ## How sync works
 
 - Every change is saved in the browser at once, then sent to GitHub after a few
@@ -225,6 +265,8 @@ node test/sync.mjs
 node test/calendar.mjs
 node test/canvas.mjs
 node test/login.mjs
+node test/lock.mjs
+node test/bank.mjs
 ```
 
 ```
@@ -244,6 +286,8 @@ src/
   login.js       signing in with an email and password; config.js says where
   google.js      events copied from Google Calendar
   canvas.js      assignments from Canvas as tasks; courses.js picks a project for each class
+  lock.js        the passphrase on Money
+  bank.js        balances from the bank job; views/banks.js has the settings and dialogs
   daygrid.js     where things go in the calendar's week
   colors.js      colors picked for events; tint.js is what they're picked from
   money.js       sums and due dates for the money page
@@ -256,6 +300,7 @@ src/
   habits.js, utils.js
 sw.js            keeps a copy so the app opens offline
 calendar-job/    the optional Google Calendar and Canvas job, for the data repo
+bank-job/        the optional job that reads balances from Plaid, for the data repo
 test/            Node tests
 ```
 

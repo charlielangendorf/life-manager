@@ -268,7 +268,7 @@ const cell = (col, item) => {
   const v = item[col.key];
   if (col.type === 'checkbox') return `<input type="checkbox" data-col="${col.key}" aria-label="${esc(col.name)}" ${v ? 'checked' : ''}>`;
   const kind = col.type === 'date' ? 'type="date"' : col.type === 'number' ? 'inputmode="decimal"' : '';
-  return `<input ${kind} data-col="${col.key}" class="c-${col.type}" aria-label="${esc(col.name)}" placeholder="${col.type === 'number' ? '0' : esc(col.name)}" value="${esc(col.type === 'number' && !v ? '' : v)}">`;
+  return `<input ${kind} data-col="${col.key}" class="c-${col.type}" ${item.bank && col.key === 'amount' ? 'readonly title="Comes from your bank"' : ''} aria-label="${esc(col.name)}" placeholder="${col.type === 'number' ? '0' : esc(col.name)}" value="${esc(col.type === 'number' && !v ? '' : v)}">`;
 };
 const lineRow = (f, item) => `<div class="line" data-line="${esc(item.id || uid())}">${f.cols.map((c) => cell(c, item)).join('')}<button type="button" class="icon" data-do="cutline" aria-label="Remove">${ICON.close}</button></div>`;
 

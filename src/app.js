@@ -6,7 +6,7 @@ import { onGoogle, findGoogle } from './google.js';
 import { esc, relDay, todayKey, nextMonday } from './utils.js';
 import { dayOf, deadlineOf, isItem, isPaper, isOpen, itemsOn, lateItems, moveTo, projectNames, inProject } from './plan.js';
 import {
-  $, $$, actions, act, undo, openDialog, closeDialog, finishDialog, closeButton,
+  $, $$, actions, act, undo, toast, openDialog, closeDialog, finishDialog, closeButton,
   route, projectClass, projectHref, currentProjects, toggleFold, showSubtasks, showsSubtasks,
 } from './ui.js';
 import { openEditor, editorInput, editorLeaving, editorLost, setDayInEditor, moveChips } from './editor.js';
@@ -24,6 +24,9 @@ import { forgetDraft } from './views/week.js';
 import { takeAssignments, saveCourses } from './courses.js';
 import { settings, connect, logIn, importFile } from './views/settings.js';
 import { loginReady } from './login.js';
+import { onBank } from './bank.js';
+import { deviceHas } from './lock.js';
+import { takeBalances, watchBank, lockMoney, unlockMoney, saveBankPicks } from './views/banks.js';
 
 const PAGES = { today, upcoming, calendar: calendarPage, tasks: byProject, project, habits, notebook, settings };
 
@@ -54,8 +57,11 @@ function remembering(redraw) {
   const id = focused?.closest('[data-id]')?.dataset.id;
   const focusId = focused?.id;
   const putBack = keepPad(focused);
+  const label = (el) => $('summary', el).textContent;
+  const folds = new Map($$('details', main).map((el) => [label(el), el.open]));
   redraw();
   putBack();
+  for (const el of $$('details', main)) el.open = folds.get(label(el)) ?? el.open;
   for (const [boxId, value, from, to] of boxes) {
     const el = document.getElementById(boxId);
     if (!el) continue;
@@ -127,6 +133,9 @@ store.subscribe((changes) => {
 
 onGoogle(() => remembering(draw));
 sync.onCalendar = takeAssignments;
+onBank(() => remembering(draw));
+sync.onBank = takeBalances;
+sync.onLock = () => toast('Money is locked on this device. Open it on the Money page');
 
 // Boxes grow with their text where the browser can't do it alone.
 function grow(el) {
@@ -315,13 +324,13 @@ document.addEventListener('change', (ev) => {
   else editorInput(ev.target, { leaving: true });
 });
 
-const FORMS = { habit: addHabit, github: connect, login: logIn, name: nameGiven, item: addItem, date: addDate, courses: saveCourses };
+const FORMS = { habit: addHabit, github: connect, login: logIn, name: nameGiven, item: addItem, date: addDate, courses: saveCourses, lockmoney: lockMoney, unlock: unlockMoney, bankpicks: saveBankPicks };
 document.addEventListener('submit', (ev) => {
   const { form } = ev.target.dataset;
   if (!form) return;
   ev.preventDefault();
   (FORMS[form] || addToPage)(ev.target);
-  if (!['github', 'login', 'name', 'courses'].includes(form)) $('[data-first]', main)?.focus();
+  if (!['github', 'login', 'name', 'courses', 'lockmoney', 'unlock', 'bankpicks'].includes(form)) $('[data-first]', main)?.focus();
 });
 
 // ---- keys ----
@@ -448,7 +457,9 @@ window.visualViewport?.addEventListener('resize', () => {
 
 window.addEventListener('hashchange', go);
 go();
+deviceHas().then((key) => key || remembering(draw)); // the browser may have thrown Money's key away
 if (sync.configured()) sync.pull();
+watchBank();
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});

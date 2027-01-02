@@ -307,6 +307,12 @@ class Store {
     }
   }
 
+  // Takes one kind of thing off this device. Nothing is deleted anywhere else.
+  forget(type) {
+    this.entities = this.entities.filter((e) => e.type !== type);
+    this.emit({ verb: 'merge' });
+  }
+
   // Clears this browser's copy only.
   clearLocal() {
     this.entities = [];

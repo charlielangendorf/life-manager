@@ -4,8 +4,11 @@ import { sync } from '../github.js';
 import { calendars, setGoogle } from '../google.js';
 import { loginReady, signedIn, signIn, signOut, sendReset, saveConnection, allSaved } from '../login.js';
 import { esc, download, plural, todayKey } from '../utils.js';
-import { $, actions, toast } from '../ui.js';
+import { dropKey, hasLock } from '../lock.js';
+import { clearBank } from '../bank.js';
+import { $, actions, toast, field } from '../ui.js';
 import { courseList } from '../courses.js';
+import { moneySettings } from './banks.js';
 
 // index.html does the same before the first paint. With neither set, the
 // colours follow the device by themselves.
@@ -15,8 +18,6 @@ function applyTheme() {
   else delete document.documentElement.dataset.theme;
 }
 
-const field = (id, label, value, hint, type = 'text', fill = 'off') => `<div class="fld"><label for="${id}">${label}</label><input id="${id}" type="${type}" value="${esc(value)}" placeholder="${esc(hint)}" autocomplete="${fill}" autocapitalize="off" spellcheck="false"></div>`;
-
 function connection() {
   if (!sync.configured()) return 'Not connected. Everything is saved on this device only.';
   if (sync.status === 'error' || sync.status === 'offline') return sync.statusDetail || 'Offline. Changes will go up later.';
@@ -25,10 +26,7 @@ function connection() {
 }
 
 // A page of the data repo on GitHub.
-function link(path, label) {
-  const { owner, repo } = sync.config();
-  return `<a href="${esc(`https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}${path}`)}" target="_blank" rel="noopener">${label}</a>`;
-}
+const link = (path, label) => `<a href="${esc(sync.page(path))}" target="_blank" rel="noopener">${label}</a>`;
 
 function canvasHelp() {
   if (!sync.configured()) return '';
@@ -119,8 +117,9 @@ export function settings() {
     <details><summary>How this works</summary><p class="note">Your items are kept as files in a private GitHub repo, and each change is saved there as a commit. Make a fine-grained token on GitHub (Settings, Developer settings, Fine-grained tokens) that can reach only that repo, with Contents set to read and write. ${loginReady() ? 'The token is kept in this browser and, if you sign in, with your login at Google Firebase, where only you can read it. Your items never go there.' : 'The token stays in this browser and is only ever sent to api.github.com.'}</p></details>
     ${googleHelp()}
     ${canvasHelp()}
+    ${moneySettings()}
     <h2>Look</h2><div class="opts" role="group" aria-label="Look">${[['system', 'Same as device'], ['light', 'Light'], ['dark', 'Dark']].map(([k, label]) => `<button type="button" class="chip ${(s.theme || 'system') === k ? 'on' : ''}" data-do="theme" data-k="${k}" aria-pressed="${(s.theme || 'system') === k}">${label}</button>`).join('')}</div>
-    <h2>Your data</h2><p class="sub">${plural(store.entities.length, 'item')} on this device.</p>
+    <h2>Your data</h2><p class="sub">${plural(store.entities.length, 'item')} on this device.${hasLock() ? ' A saved copy isn’t locked, so anyone who has it can read Money.' : ''}</p>
     <p class="btns"><button type="button" class="chip" data-do="exportjson">Save a copy</button><button type="button" class="chip" data-do="exportcsv">Save as a spreadsheet</button><label class="chip file">Add from a copy<input type="file" id="s-import" class="sr" accept=".json,application/json"></label></p>
     <p><button type="button" class="lnk late" data-do="clearlocal">Clear this device</button></p>`;
 }
@@ -128,6 +127,7 @@ export function settings() {
 export async function connect() {
   const value = (id) => $(id).value.trim();
   const token = value('#s-token');
+  const before = sync.page('');
   saveSettings({
     owner: value('#s-owner'),
     repo: value('#s-repo'),
@@ -136,6 +136,10 @@ export async function connect() {
     ...(token && { token }),
   });
   $('#s-token').value = '';
+  if (sync.page('') !== before) { // another repo has its own lock
+    await dropKey({ all: true });
+    clearBank();
+  }
   sync.resetConnection();
   if (!sync.configured()) {
     toast('Fill in the username, repo and token to connect');
@@ -221,6 +225,7 @@ Object.assign(actions, {
     sync.resetConnection();
     store.clearLocal();
     setGoogle(null);
+    clearBank();
     if (connected) await sync.pull();
   },
 });

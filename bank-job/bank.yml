@@ -1,0 +1,31 @@
+# Reads your balances from Plaid for the planner's Money page, once a day and when
+# the planner asks (by saving bank-ask.json). What it finds is saved scrambled, and
+# only your passphrase opens it. Put this file in the PRIVATE data repo as
+# .github/workflows/bank.yml, next to .github/bank.mjs.
+name: Bank balances
+
+on:
+  schedule:
+    - cron: '23 11 * * *'
+  workflow_dispatch: # the "Run workflow" button
+  push:
+    paths: ['**/bank-ask.json']
+
+permissions:
+  contents: write
+
+concurrency: bank
+
+jobs:
+  balances:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25 # linking a bank waits for you to sign in
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read the balances
+        run: node .github/bank.mjs
+        env:
+          PLAID_CLIENT_ID: ${{ secrets.PLAID_CLIENT_ID }}
+          PLAID_SECRET: ${{ secrets.PLAID_SECRET }}
+          PLAID_ENV: production # or sandbox, to try it with Plaid's made-up banks
+          BANK_DIR: . # the folder, if the planner uses one

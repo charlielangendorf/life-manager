@@ -12,6 +12,16 @@ const kind = (k) => store.all('finance').filter((e) => e.extra?.kind === k);
 export const balanceDays = () => kind('networth').filter((e) => e.date).sort((a, b) => b.date.localeCompare(a.date));
 export const accountsNow = () => balanceDays()[0]?.extra.accounts || [];
 
+// Today's entry, made from the last one the first time something changes. Its id
+// comes from the day, so two devices filling it in make one entry, not two.
+export function saveAccounts(change, options) {
+  const today = todayKey();
+  const last = balanceDays()[0];
+  const list = change(structuredClone(accountsNow()));
+  if (last?.date.slice(0, 10) === today) store.update(last.id, { extra: { ...last.extra, accounts: list } }, options);
+  else store.add({ ...(!store.get(`networth-${today}`) && { id: `networth-${today}` }), type: 'finance', title: `Net worth ${today}`, date: today, extra: { kind: 'networth', accounts: list } }, options);
+}
+
 const paid = () => store.get(ID)?.extra?.list || {};
 const keyOf = (id, day) => `${id} ${day}`;
 export const isPaid = (key) => Boolean(paid()[key]);
